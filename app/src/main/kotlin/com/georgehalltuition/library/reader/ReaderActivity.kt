@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -18,8 +19,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import com.georgehalltuition.library.core.Book
+import com.georgehalltuition.library.copilot.CopilotSession
+import com.georgehalltuition.library.copilot.asPageImage
+import com.georgehalltuition.library.copilot.picture
+import com.georgehalltuition.library.core.CopilotQuestion
 import com.georgehalltuition.library.core.EpubBook
 import com.georgehalltuition.library.core.LibraryException
+import com.georgehalltuition.library.core.PageContext
 import com.georgehalltuition.library.core.userMessage
 import com.georgehalltuition.library.data.ProgressRow
 import com.georgehalltuition.library.data.ReadingTracker
@@ -59,6 +65,80 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     val library: StateFlow<UserLibrary?> = _library.asStateFlow()
 
     val turns = MutableSharedFlow<Turn>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_LATEST)
+
+    /** Pages chosen directly, which are shown without being turned. */
+    val jumps = MutableSharedFlow<Int>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    fun jump(page: Int) {
+        if (page == _page.value.first) return
+        jumps.tryEmit(page)
+        pdfPage(page)
+    }
+
+    val sound = PageSound(app)
+
+    // Copilot
+
+    private val _copilot = MutableStateFlow<CopilotSession?>(null)
+    val copilot: StateFlow<CopilotSession?> = _copilot.asStateFlow()
+
+    /** Set by the screen: the PDF pages on show, and a picture of the EPUB page. */
+    var pagesShown: List<Int> = emptyList()
+    var epubPicture: (() -> Bitmap?)? = null
+
+    /** Always a new chat. */
+    fun openCopilot() {
+        val library = _library.value ?: return
+        val book = _book.value ?: return
+        if (_copilot.value != null) return
+        val app = getApplication<Application>()
+        _copilot.value = CopilotSession(app, library, book, app.libraryApp.online, ::openingText, ::onThePage)
+    }
+
+    /** Leaving also stops an answer that is still coming. */
+    fun closeCopilot() {
+        _copilot.value?.close()
+        _copilot.value = null
+    }
+
+    private suspend fun openingText(): String = withContext(Dispatchers.Default) {
+        val text = StringBuilder()
+        when (val s = _state.value) {
+            is ReaderState.Pdf -> for (i in 0 until minOf(12, s.pages.pageCount)) {
+                if (text.length < 4000) text.append(s.pages.text(i)).append('\n')
+            }
+            is ReaderState.Epub -> for (i in 0 until minOf(8, s.content.spine.size)) {
+                if (text.length < 4000) text.append(s.content.text(i, limit = 4000)).append('\n')
+            }
+            else -> Unit
+        }
+        text.toString().trim().take(4000)
+    }
+
+    /** The page the reader is on at this moment. Nothing here is ever written down. */
+    private suspend fun onThePage(): PageContext {
+        val (page, total) = _page.value
+        val s = _state.value
+        val text = when (s) {
+            is ReaderState.Pdf -> pagesShown.map { s.pages.text(it) }.joinToString("\n\n").trim()
+            is ReaderState.Epub -> withContext(Dispatchers.Default) { place?.let { (c, f) -> s.content.text(c, f) }.orEmpty() }
+            else -> ""
+        }
+        val image = if (text.count { !it.isWhitespace() } >= CopilotQuestion.LITTLE_TEXT) null else try {
+            when (s) {
+                is ReaderState.Pdf -> picture(s.pages, pagesShown)
+                is ReaderState.Epub -> epubPicture?.invoke()
+                else -> null
+            }?.let { withContext(Dispatchers.Default) { it.asPageImage() } }
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: RuntimeException) {
+            null // The question matters more than the picture.
+        }
+        return PageContext(page, total.takeIf { it > 0 }, text, image)
+    }
 
     private var session: ReadingTracker.Session? = null
     private var started = false
@@ -138,6 +218,8 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         session?.close()
+        closeCopilot()
+        sound.release()
         when (val s = _state.value) {
             is ReaderState.Pdf -> s.pages.close(CoroutineScope(Dispatchers.IO))
             is ReaderState.Epub -> s.content.wipe()
@@ -186,8 +268,7 @@ class ReaderActivity : ComponentActivity() {
         super.onPause()
     }
 
-    /** Keyboards, clickers and smartboard pens. */
-    /** Before the views see them, which would move the focus instead. */
+    /** Keyboards, clickers and smartboard pens, before the views see them and move the focus instead. */
     @SuppressLint("RestrictedApi") // Activity's own method is public; only androidx's copy is marked.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val pageKey = event.keyCode == KeyEvent.KEYCODE_PAGE_DOWN || event.keyCode == KeyEvent.KEYCODE_PAGE_UP

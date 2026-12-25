@@ -36,6 +36,16 @@ class EpubBook private constructor(
         return chapterPages.take(chapter).sum() + within + 1
     }
 
+    /**
+     * The words around a place in the book, for Copilot. A short chapter comes whole; a long one
+     * starts just before the page being read.
+     */
+    fun text(chapter: Int, fraction: Float = 0f, limit: Int = 12_000): String {
+        val all = plainText(decode(files[spine.getOrNull(chapter) ?: return ""] ?: return ""))
+        val start = (all.length * fraction.coerceIn(0f, 1f)).toInt() - limit / 8
+        return all.substring(start.coerceIn(0, maxOf(0, all.length - limit))).take(limit)
+    }
+
     /** Overwrites the decrypted contents. */
     fun wipe() = files.values.forEach { it.fill(0) }
 
@@ -162,6 +172,30 @@ class EpubBook private constructor(
                 }
             }
         }
+
+        private val UNSEEN = Regex("(?is)<!--.*?-->|<(head|script|style)\\b[^>]*>.*?</\\1\\s*>")
+        private val BREAK = Regex("(?i)</?(p|div|br|li|h[1-6]|tr|section|blockquote|table)\\b[^>]*>")
+        private val TAG = Regex("<[^>]*>")
+        private val ENTITY = Regex("&(#x?[0-9a-fA-F]+|[a-zA-Z]+);")
+        private val NAMED = mapOf(
+            "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ",
+            "rsquo" to "’", "lsquo" to "‘", "rdquo" to "”", "ldquo" to "“", "ndash" to "–", "mdash" to "—",
+            "hellip" to "…", "pound" to "£", "eacute" to "é", "times" to "×", "divide" to "÷", "deg" to "°",
+        )
+
+        fun plainText(html: String): String = html.replace(UNSEEN, " ").replace(Regex("\\s+"), " ")
+            .replace(BREAK, "\n").replace(TAG, "")
+            .replace(ENTITY) { m ->
+                val name = m.groupValues[1]
+                val code = when {
+                    name.startsWith("#x", true) -> name.drop(2).toIntOrNull(16)
+                    name.startsWith("#") -> name.drop(1).toIntOrNull()
+                    else -> null
+                }
+                code?.takeIf(Character::isValidCodePoint)?.let { String(Character.toChars(it)) }
+                    ?: NAMED[name] ?: m.value
+            }
+            .lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
 
         private fun guessType(path: String) = when (path.substringAfterLast('.').lowercase()) {
             "xhtml", "xht" -> "application/xhtml+xml"

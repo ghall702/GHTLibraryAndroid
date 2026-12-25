@@ -2,6 +2,7 @@ package com.georgehalltuition.library.data
 
 import com.georgehalltuition.library.core.Book
 import com.georgehalltuition.library.core.BookDownloader
+import com.georgehalltuition.library.core.CopilotCard
 import com.georgehalltuition.library.core.EventQueue
 import com.georgehalltuition.library.core.Inbox
 import com.georgehalltuition.library.core.InboxItem
@@ -14,6 +15,7 @@ import com.georgehalltuition.library.core.userMessage
 import com.georgehalltuition.library.security.Sealer
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -69,6 +71,9 @@ class UserLibrary(
     )
     val offline: StateFlow<List<OfflineRow>> = vault.entries
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Copilot's suggestions for each book, kept while the app is running. */
+    val copilotCards = ConcurrentHashMap<String, List<CopilotCard>>()
 
     val tracker = ReadingTracker(dao, EventQueue(RoomEventStore(dao), api::readingEvents), scope, onUnsentEvents)
 

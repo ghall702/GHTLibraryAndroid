@@ -232,6 +232,7 @@ class SessionManager(
         store.clear()
         store.save(keep)
         OfflineVault.wipe(vaultDir)
+        CopilotSheets.wipe(context)
         LibraryDatabase.deleteAll(context)
         clearCovers()
     }

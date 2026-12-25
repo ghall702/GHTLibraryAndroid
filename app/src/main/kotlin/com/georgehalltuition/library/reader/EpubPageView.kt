@@ -2,16 +2,21 @@ package com.georgehalltuition.library.reader
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.animation.Keyframe
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.view.ActionMode
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.VelocityTracker
-import android.view.ViewConfiguration
-import android.view.animation.DecelerateInterpolator
+import android.view.View
+import android.view.animation.PathInterpolator
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
@@ -20,6 +25,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.georgehalltuition.library.core.EpubBook
+import com.georgehalltuition.library.core.SwipeRules
 import java.io.ByteArrayInputStream
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -43,6 +49,8 @@ class EpubPageView(
     /** (chapter, fraction through the chapter), after every page turn. */
     var onPosition: (Int, Float) -> Unit = { _, _ -> }
     var onTapMiddle: () -> Unit = {}
+    /** As a turn begins. Not for a turn past either end of the book. */
+    var onTurn: () -> Unit = {}
     /** Android has stopped the process that draws this view, which can no longer be used. */
     var onGone: () -> Unit = {}
 
@@ -54,10 +62,11 @@ class EpubPageView(
     /** Bumped on every load, so a slow layout can't act on a newer chapter. */
     private var generation = 0L
 
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
-    private val flingSpeed = ViewConfiguration.get(context).scaledMinimumFlingVelocity * 4
+    private val density = resources.displayMetrics.density
     private var animator: ValueAnimator? = null
-    private var velocity: VelocityTracker? = null
+    private var tilting: ObjectAnimator? = null
+    /** Dims the page slightly while it is tilted. */
+    private val dim = ColorDrawable(0xFF000000.toInt()).apply { alpha = 0 }
     private var downX = 0f
     private var downY = 0f
     private var startScroll = 0
@@ -65,6 +74,8 @@ class EpubPageView(
     private var moved = false
 
     init {
+        cameraDistance = 1800 * density
+        foreground = dim
         // Otherwise it counts as WRAP_CONTENT, which makes 100vh zero, and a chapter never splits into pages.
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         settings.apply {
@@ -156,12 +167,46 @@ class EpubPageView(
         animator?.end() // A quick second turn counts too.
         measure()
         val target = page + by
+        if (target < 0 && chapter == 0 || target >= pages && chapter == book.spine.lastIndex) return animateTo(page)
+        onTurn()
+        tilt(by)
         when {
             target in 0 until pages -> animateTo(target)
             target < 0 && chapter > 0 -> load(chapter - 1, 1f)
-            target >= pages && chapter < book.spine.lastIndex -> load(chapter + 1, 0f)
-            else -> animateTo(page)
+            else -> load(chapter + 1, 0f)
         }
+    }
+
+    /** The page lifts a little towards the reader from its far edge, and settles. */
+    private fun tilt(by: Int) {
+        tilting?.cancel()
+        pivotX = if (by > 0) 0f else width.toFloat()
+        pivotY = height / 2f
+        val turned = Keyframe.ofFloat(.4f, if (by > 0) -9f else 9f).apply { interpolator = EASE_OUT }
+        val flat = Keyframe.ofFloat(1f, 0f).apply { interpolator = EASE_OUT }
+        val angle = PropertyValuesHolder.ofKeyframe(View.ROTATION_Y, Keyframe.ofFloat(0f, 0f), turned, flat)
+        tilting = ObjectAnimator.ofPropertyValuesHolder(this, angle).apply {
+            duration = TURN_MS
+            interpolator = null
+            addUpdateListener { dim.alpha = (abs(rotationY) / 9f * .06f * 255).roundToInt() }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    rotationY = 0f
+                    dim.alpha = 0
+                }
+            })
+            start()
+        }
+    }
+
+    /** What is on the page now, for a book whose pages are pictures. */
+    fun picture(): Bitmap? {
+        if (!ready || width <= 0 || height <= 0) return null
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.translate(-scrollX.toFloat(), -scrollY.toFloat())
+        draw(canvas)
+        return bitmap
     }
 
     private fun animateTo(target: Int) {
@@ -169,8 +214,8 @@ class EpubPageView(
         page = target
         translationX = 0f
         animator = ValueAnimator.ofInt(scrollX, scrollFor(target)).apply {
-            duration = 230
-            interpolator = DecelerateInterpolator()
+            duration = TURN_MS
+            interpolator = EASE_OUT
             addUpdateListener { scrollTo(it.animatedValue as Int, 0) }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
@@ -186,12 +231,9 @@ class EpubPageView(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!ready) return true
-        velocity?.addMovement(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 animator?.end()
-                velocity?.recycle()
-                velocity = VelocityTracker.obtain().apply { addMovement(event) }
                 downX = event.x
                 downY = event.y
                 startScroll = scrollX
@@ -202,7 +244,7 @@ class EpubPageView(
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.x - downX
                 val dy = event.y - downY
-                if (!moved && maxOf(abs(dx), abs(dy)) > slop) {
+                if (!moved && !SwipeRules.isTap(dx / density, dy / density)) {
                     moved = true
                     dragging = abs(dx) > abs(dy)
                     cancelPageTouch(event)
@@ -210,7 +252,7 @@ class EpubPageView(
                 if (dragging) drag(dx)
             }
             MotionEvent.ACTION_UP -> when {
-                dragging -> settle(event.x - downX)
+                dragging -> settle(event.x - downX, event.y - downY, event.eventTime - event.downTime)
                 !moved -> {
                     val onLink = hitTestResult.type == HitTestResult.SRC_ANCHOR_TYPE ||
                         hitTestResult.type == HitTestResult.SRC_IMAGE_ANCHOR_TYPE
@@ -241,32 +283,23 @@ class EpubPageView(
         translationX = (scroll - wanted) * .3f
     }
 
-    private fun settle(dx: Float) {
-        velocity?.computeCurrentVelocity(1000)
-        val speed = velocity?.xVelocity ?: 0f
-        val go = when {
-            speed < -flingSpeed && dx < 0 -> 1
-            speed > flingSpeed && dx > 0 -> -1
-            dx < -width * .28f -> 1
-            dx > width * .28f -> -1
-            else -> 0
-        }
+    private fun settle(dx: Float, dy: Float, elapsed: Long) {
+        val go = SwipeRules.swipe(dx / density, dy / density, width / density, elapsed)
         if (go == 0) animateTo(page) else turn(go)
     }
 
-    private fun tapped(x: Float) = when {
-        x < width * EDGE -> turn(-1)
-        x > width * (1 - EDGE) -> turn(1)
-        else -> onTapMiddle()
+    private fun tapped(x: Float) = when (val go = SwipeRules.tap(x, width.toFloat())) {
+        0 -> onTapMiddle()
+        else -> turn(go)
     }
 
     fun release() {
         generation++ // Nothing still waiting may touch this view now.
         ready = true
         onPosition = { _, _ -> }
+        onTurn = {}
         animator?.cancel()
-        velocity?.recycle()
-        velocity = null
+        tilting?.cancel()
         stopLoading()
         clearCache(true)
         destroy()
@@ -332,6 +365,8 @@ class EpubPageView(
     companion object {
         /** Not quite zero: a view that is fully transparent isn't drawn, so never reports being ready. */
         private const val HIDDEN = .01f
+        private const val TURN_MS = 450L
+        private val EASE_OUT = PathInterpolator(0f, 0f, .58f, 1f)
         private const val HOST = "book.invalid"
         private val HEADERS = mapOf(
             "Cache-Control" to "no-store",

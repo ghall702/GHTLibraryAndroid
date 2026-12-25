@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copilot study sheets only. Never add the folder that holds books. -->
+<paths>
+    <files-path name="sheets" path="copilot/" />
+</paths>

@@ -1,9 +1,12 @@
 package com.georgehalltuition.library.core
 
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -180,5 +183,72 @@ class LibraryApiTest {
         assertThrows(DownloadException::class.java) {
             runBlocking { BookDownloader(HttpClients.bookDownload()).fetch("http://example.com/x") }
         }
+    }
+
+    // Copilot
+
+    private fun copilot() = api.copilot("book-1") { "Once upon a time" }
+
+    @Test fun `a question streams with the token, once, after a refresh`() = runBlocking {
+        route = {
+            if (bearer(it) == "Bearer old") json(401, """{"error":"unauthorized"}""")
+            else json(200, "{\"t\":\"delta\",\"text\":\"Tall \"}\n{\"t\":\"delta\",\"text\":\"plants\"}\n{\"t\":\"done\"}\n")
+        }
+        val got = copilot().ask(CopilotQuestion("What?", page = 3, since = "2026-12-25T18:00:00Z")).toList()
+        assertEquals(listOf(CopilotEvent.Delta("Tall "), CopilotEvent.Delta("plants"), CopilotEvent.Done), got)
+        val asked = seen.filter { it.url.encodedPath == "/v1/books/book-1/copilot/ask" }
+        assertEquals(listOf("Bearer old", "Bearer new1"), asked.map(::bearer))
+        val body = asked.last().body!!.utf8()
+        assertTrue(body, body.contains("\"stream\":true") && body.contains("\"page\":3") && !body.contains("page_image"))
+        assertEquals(1, refreshes.get())
+    }
+
+    @Test fun `words arrive before the answer is finished, and leaving cancels the request`() = runBlocking {
+        val line = "{\"t\":\"delta\",\"text\":\"Hello\"}\n"
+        route = {
+            MockResponse.Builder().code(200).body(line.repeat(200))
+                .throttleBody(line.length.toLong(), 100, TimeUnit.MILLISECONDS).build()
+        }
+        val began = System.nanoTime()
+        assertEquals(CopilotEvent.Delta("Hello"), copilot().ask(CopilotQuestion("Q")).first())
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 5_000)
+    }
+
+    @Test fun `busy, unavailable and disabled come through as they are`() {
+        route = { json(429, """{"error":"copilot_busy","message":"Copilot is busy right now. Please try again in a moment."}""") }
+        val e = assertThrows(ApiException::class.java) { runBlocking { copilot().ask(CopilotQuestion("Q")).toList() } }
+        assertEquals(429, e.status)
+        assertEquals(1, seen.count { it.url.encodedPath.endsWith("/ask") })
+        route = { json(403, """{"error":"account_disabled","message":"Off"}""") }
+        assertThrows(ApiException::class.java) { runBlocking { copilot().messages() } }
+        assertTrue((fatal.single() as ApiException).isAccountDisabled)
+    }
+
+    @Test fun `cards send the opening text and messages and files are read`() = runBlocking {
+        route = {
+            when (it.url.encodedPath.substringAfterLast('/')) {
+                "suggestions" -> json(200, """{"data":[{"kind":"make","label":"L","prompt":"P"},{"odd":1}],"limits":{}}""")
+                "messages" -> json(200, """{"data":[{"id":"1","role":"user","content":"Hi","created_at":"2026-12-25T18:01:02.123Z"}]}""")
+                else -> json(200, """{"data":[{"id":"f","title":"T","url":"https://elsewhere.invalid/x"}]}""")
+            }
+        }
+        assertEquals("P", copilot().cards().single().prompt)
+        assertTrue(seen.last().body!!.utf8().contains("Once upon a time"))
+        assertEquals("Hi", copilot().messages().single().content)
+        assertEquals("f", copilot().files().single().id)
+    }
+
+    @Test fun `a sheet is fetched from the library with the token`() {
+        runBlocking {
+            route = { json(200, "%PDF-1.7 sheet") }
+            assertTrue(String(api.copilotSheet("id/../x")).startsWith("%PDF-"))
+            assertEquals("Bearer old", bearer(seen.last()))
+            assertEquals("/v1/copilot/files/id%2F..%2Fx", seen.last().url.encodedPath)
+        }
+        route = { json(404, """{"error":"file_not_found","message":"No"}""") }
+        val e = assertThrows(ApiException::class.java) { runBlocking { api.copilotSheet("f") } }
+        assertEquals("file_not_found", e.code)
+        route = { json(200, "<html>") }
+        assertThrows(InvalidResponseException::class.java) { runBlocking { api.copilotSheet("f") } }
     }
 }

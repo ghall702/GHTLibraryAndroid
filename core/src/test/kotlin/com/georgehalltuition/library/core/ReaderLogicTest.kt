@@ -59,9 +59,17 @@ class ReaderLogicTest {
     }
 
     @Test fun `spreads`() {
-        assertEquals(listOf(listOf(0), listOf(1), listOf(2)), Spreads.build(3, double = false, coverAlone = true))
-        assertEquals(listOf(listOf(0), listOf(1, 2), listOf(3)), Spreads.build(4, double = true, coverAlone = true))
-        assertEquals(listOf(listOf(0, 1), listOf(2)), Spreads.build(3, double = true, coverAlone = false))
+        fun all(pages: Int, double: Boolean, cover: Boolean) =
+            BookSpreads(pages, double, cover).let { b -> List(b.size, b::pages) }
+        assertEquals(listOf(listOf(0), listOf(1), listOf(2)), all(3, double = false, cover = true))
+        assertEquals(listOf(listOf(0), listOf(1, 2), listOf(3)), all(4, double = true, cover = true))
+        assertEquals(listOf(listOf(0, 1), listOf(2)), all(3, double = true, cover = false))
+        val covered = BookSpreads(5, double = true, coverAlone = true)
+        assertNull(covered.left(0))
+        assertEquals(Leaf(front = 0, back = 1, leftUnder = null, rightUnder = 2), covered.leaf(0, next = true))
+        assertEquals(covered.leaf(0, next = true), covered.leaf(1, next = false))
+        assertEquals(Leaf(front = 2, back = null, leftUnder = null, rightUnder = 3), BookSpreads(5, false, false).leaf(3, next = false))
+        for (page in 0 until 5) assertTrue(page in covered.pages(covered.of(page)))
         assertFalse(Spreads.useDouble(PageLayout.AUTO, true, SpreadPreference.parse("single")))
         assertTrue(Spreads.useDouble(PageLayout.AUTO, true, SpreadPreference.parse(null)))
         assertFalse(Spreads.useDouble(PageLayout.AUTO, false, SpreadPreference.parse("double")))

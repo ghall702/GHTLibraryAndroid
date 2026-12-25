@@ -98,7 +98,7 @@ private fun variable(id: Int, vararg weights: Int) = FontFamily(
     },
 )
 
-private val Figtree = variable(R.font.figtree, 400, 500, 600, 700)
+internal val Figtree = variable(R.font.figtree, 400, 500, 600, 700)
 private val Bricolage = variable(R.font.bricolage, 500, 700, 800)
 private val Outfit = variable(R.font.outfit, 400, 500, 600, 700, 800)
 private val Baloo = variable(R.font.baloo, 500, 600, 700, 800)

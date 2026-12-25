@@ -20,6 +20,8 @@ interface PageSource {
     /** Width divided by height. */
     suspend fun aspect(page: Int): Float
     suspend fun render(page: Int, width: Int, height: Int): Bitmap?
+    /** The words on the page, if it has any that aren't part of a picture. */
+    suspend fun text(page: Int): String = ""
 }
 
 /**
@@ -48,6 +50,15 @@ class PdfBook private constructor(
         document.openPage(page)?.use { it.renderPageBitmap(bitmap, 0, 0, width, height, true, false, 0, 0) }
         bitmap
     }
+
+    override suspend fun text(page: Int): String = use {
+        document.openPage(page)?.use { p ->
+            p.openTextPage().use { t ->
+                val count = t.textPageCountChars()
+                if (count > 0) t.textPageGetText(0, count) else null
+            }
+        }
+    }.orEmpty().replace("\u0000", "")
 
     private suspend fun <T> use(block: () -> T?): T? = withContext(Dispatchers.IO) {
         lock.withLock { if (closed) null else block() }

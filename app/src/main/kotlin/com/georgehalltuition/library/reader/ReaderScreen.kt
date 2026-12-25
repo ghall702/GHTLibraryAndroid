@@ -6,7 +6,13 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -19,11 +25,16 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,7 +50,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,9 +62,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,24 +80,30 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.georgehalltuition.library.R
+import com.georgehalltuition.library.copilot.CopilotRoute
 import com.georgehalltuition.library.core.Book
+import com.georgehalltuition.library.core.BookSpreads
 import com.georgehalltuition.library.core.PageLayout
 import com.georgehalltuition.library.core.SpreadPreference
 import com.georgehalltuition.library.core.Spreads
 import com.georgehalltuition.library.data.UserLibrary
 import com.georgehalltuition.library.ui.BookFacts
 import com.georgehalltuition.library.ui.SendBookRoute
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** Display choices for this device. Nothing personal, so plain preferences are fine. */
-data class ReaderLook(val dark: Boolean, val layout: PageLayout, val textZoom: Int) {
+data class ReaderLook(val dark: Boolean, val layout: PageLayout, val textZoom: Int, val sound: Boolean = true) {
     fun save(context: Context) = prefs(context).edit {
         putBoolean("dark", dark)
         putString("layout", layout.name)
         putInt("zoom", textZoom)
+        putString(SOUND, if (sound) "on" else "off")
     }
 
     companion object {
+        private const val SOUND = "ghl-sound"
         private fun prefs(context: Context) = context.getSharedPreferences("reader", Context.MODE_PRIVATE)
 
         fun load(context: Context, systemDark: Boolean) = prefs(context).let { p ->
@@ -86,6 +111,7 @@ data class ReaderLook(val dark: Boolean, val layout: PageLayout, val textZoom: I
                 p.getBoolean("dark", systemDark),
                 runCatching { PageLayout.valueOf(p.getString("layout", null)!!) }.getOrDefault(PageLayout.AUTO),
                 p.getInt("zoom", 100),
+                p.getString(SOUND, "on") != "off",
             )
         }
     }
@@ -101,13 +127,16 @@ fun ReaderScreen(model: ReaderViewModel, library: UserLibrary?, retry: () -> Uni
     var look by remember { mutableStateOf(ReaderLook.load(context, systemDark)) }
     var bars by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
+    val copilot by model.copilot.collectAsStateWithLifecycle()
+    val copilotButton = remember { FocusRequester() }
+    val playTurn = { if (look.sound) model.sound.play() }
     val canSend = library?.me?.collectAsStateWithLifecycle()?.value?.canSendBooks == true
 
-    SystemBars(visible = bars, darkContent = !look.dark)
+    SystemBars(visible = bars || copilot != null, darkContent = !look.dark || copilot != null)
     // The bar leaves by itself once reading is under way.
     SideEffect {
         model.barsShown = bars
-        model.typing = sending
+        model.typing = sending || copilot != null
     }
     val showing = (state is ReaderState.Pdf || state is ReaderState.Epub) && page.second > 0
     LaunchedEffect(showing) {
@@ -117,6 +146,8 @@ fun ReaderScreen(model: ReaderViewModel, library: UserLibrary?, retry: () -> Uni
         }
     }
 
+    // Behind Copilot, the book is out of reach of screen readers too.
+    Box(if (copilot == null) Modifier else Modifier.clearAndSetSemantics {}) {
     ReaderFrame(
         book = book,
         page = page,
@@ -127,10 +158,15 @@ fun ReaderScreen(model: ReaderViewModel, library: UserLibrary?, retry: () -> Uni
         onLook = { look = it; it.save(context) },
         onSend = { sending = true },
         onBack = close,
+        onCopilot = if (state is ReaderState.Pdf || state is ReaderState.Epub) model::openCopilot else null,
+        copilotFocus = copilotButton,
+        onTurn = { model.turns.tryEmit(it) },
+        onJump = if (state is ReaderState.Pdf) model::jump else null,
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val preference = SpreadPreference.parse(book?.defaultSpreadMode)
-            val double = Spreads.useDouble(look.layout, maxWidth > maxHeight && maxWidth >= 600.dp, preference)
+            val roomy = maxWidth > 700.dp
+            val double = roomy && Spreads.useDouble(look.layout, maxWidth > maxHeight, preference)
             when (val s = state) {
                 is ReaderState.Loading -> Column(
                     Modifier.align(Alignment.Center),
@@ -146,13 +182,37 @@ fun ReaderScreen(model: ReaderViewModel, library: UserLibrary?, retry: () -> Uni
                     Text(s.message, textAlign = TextAlign.Center, color = ink(look.dark))
                     Button(retry, Modifier.padding(top = 20.dp)) { Text("Try again") }
                 }
-                is ReaderState.Pdf -> PdfReader(
-                    s.pages, page.first, double, preference.coverAlone, look.dark, model.turns,
-                    onPage = model::pdfPage, onTapMiddle = { bars = !bars },
-                )
-                is ReaderState.Epub -> EpubReader(s, model, EpubStyle(look.dark, double, look.textZoom)) { bars = !bars }
+                is ReaderState.Pdf -> {
+                    SideEffect {
+                        model.pagesShown = BookSpreads(s.pages.pageCount, double, preference.coverAlone)
+                            .run { pages(of(page.first - 1)) }
+                    }
+                    PdfReader(
+                        s.pages, page.first, double, preference.coverAlone, look.dark, model.turns,
+                        onPage = model::pdfPage, onTapMiddle = { bars = !bars },
+                        jumps = model.jumps, onTurned = playTurn,
+                    )
+                }
+                is ReaderState.Epub ->
+                    EpubReader(s, model, EpubStyle(look.dark, double, look.textZoom), playTurn) { bars = !bars }
             }
         }
+    }
+    }
+
+    copilot?.let {
+        CopilotRoute(
+            it,
+            close = {
+                model.closeCopilot()
+                bars = true
+            },
+            bookGone = {
+                library?.refresh(force = true)
+                close()
+            },
+        )
+        DisposableEffect(Unit) { onDispose { runCatching { copilotButton.requestFocus() } } }
     }
 
     val current = book
@@ -163,7 +223,8 @@ fun ReaderScreen(model: ReaderViewModel, library: UserLibrary?, retry: () -> Uni
 }
 
 @Composable
-private fun EpubReader(state: ReaderState.Epub, model: ReaderViewModel, style: EpubStyle, onTapMiddle: () -> Unit) {
+private fun EpubReader(state: ReaderState.Epub, model: ReaderViewModel, style: EpubStyle, onTurn: () -> Unit, onTapMiddle: () -> Unit) {
+    val turned by rememberUpdatedState(onTurn)
     var view by remember { mutableStateOf<EpubPageView?>(null) }
     LaunchedEffect(view) {
         val v = view ?: return@LaunchedEffect
@@ -182,6 +243,8 @@ private fun EpubReader(state: ReaderState.Epub, model: ReaderViewModel, style: E
                         model.epubPosition(state.content, chapter, fraction)
                     }
                     it.onGone = { attempt++ }
+                    it.onTurn = { turned() }
+                    model.epubPicture = it::picture
                     view = it
                 }
             },
@@ -189,7 +252,10 @@ private fun EpubReader(state: ReaderState.Epub, model: ReaderViewModel, style: E
                 it.onTapMiddle = onTapMiddle
                 it.setStyle(style)
             },
-            onRelease = { it.release() },
+            onRelease = {
+                model.epubPicture = null
+                it.release()
+            },
         )
     }
 }
@@ -212,6 +278,10 @@ fun ReaderFrame(
     onLook: (ReaderLook) -> Unit,
     onSend: () -> Unit,
     onBack: () -> Unit,
+    onCopilot: (() -> Unit)? = null,
+    copilotFocus: FocusRequester? = null,
+    onTurn: (Turn) -> Unit = {},
+    onJump: ((Int) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     var info by remember { mutableStateOf(false) }
@@ -234,6 +304,11 @@ fun ReaderFrame(
                 },
                 actions = {
                     IconButton({ info = true }, enabled = book != null) { Icon(Icons.Outlined.Info, "About this book") }
+                    if (onCopilot != null) {
+                        IconButton(onCopilot, if (copilotFocus != null) Modifier.focusRequester(copilotFocus) else Modifier) {
+                            Image(painterResource(R.drawable.copilot_logo), "Ask Copilot", Modifier.size(22.dp))
+                        }
+                    }
                     if (canSend) IconButton(onSend) { Icon(Icons.AutoMirrored.Outlined.Send, "Send book") }
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Outlined.Tune, "Display") }
@@ -250,19 +325,41 @@ fun ReaderFrame(
             barsVisible && page.second > 0, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut(),
         ) {
             Surface(color = bar, contentColor = ink(look.dark)) {
-                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp, 12.dp)) {
-                    LinearProgressIndicator(
-                        progress = { page.first.toFloat() / page.second.coerceAtLeast(1) },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.primary.let { if (contrast(it, paper) >= 3f) it else ink(look.dark) },
-                        trackColor = ink(look.dark).copy(alpha = .15f),
-                        drawStopIndicator = {},
-                    )
-                    Text(
-                        "Page ${page.first} of ${page.second}",
-                        Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp, 8.dp)) {
+                    val accent = MaterialTheme.colorScheme.primary.let { if (contrast(it, paper) >= 3f) it else ink(look.dark) }
+                    val track = ink(look.dark).copy(alpha = .15f)
+                    var chosen by remember(page.first) { mutableStateOf<Float?>(null) }
+                    if (onJump != null && page.second > 1) {
+                        Slider(
+                            chosen ?: page.first.toFloat(), { chosen = it }, Modifier.semantics { contentDescription = "Go to page" },
+                            valueRange = 1f..page.second.toFloat(),
+                            onValueChangeFinished = { chosen?.let { onJump(it.roundToInt()) } },
+                            thumb = { Box(Modifier.size(18.dp).background(accent, CircleShape)) },
+                            track = {
+                                SliderDefaults.Track(
+                                    it, Modifier.height(4.dp), drawStopIndicator = null, thumbTrackGapSize = 0.dp,
+                                    colors = SliderDefaults.colors(activeTrackColor = accent, inactiveTrackColor = track),
+                                )
+                            },
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { page.first.toFloat() / page.second.coerceAtLeast(1) },
+                            modifier = Modifier.fillMaxWidth(), color = accent, trackColor = track, drawStopIndicator = {},
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        IconButton({ onTurn(Turn.PREVIOUS) }, enabled = page.first > 1) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous page")
+                        }
+                        Text(
+                            "Page ${chosen?.roundToInt() ?: page.first} of ${page.second}",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        IconButton({ onTurn(Turn.NEXT) }, enabled = page.first < page.second) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next page")
+                        }
+                    }
                 }
             }
         }
@@ -290,6 +387,11 @@ private fun LookMenu(open: Boolean, look: ReaderLook, isEpub: Boolean, onLook: (
         )) {
             Choice(label, look.layout == layout) { onLook(look.copy(layout = layout)) }
         }
+        HorizontalDivider()
+        DropdownMenuItem(
+            { Text("Page-turn sound") }, { onLook(look.copy(sound = !look.sound)) },
+            leadingIcon = { Checkbox(look.sound, onCheckedChange = null) },
+        )
         if (isEpub) {
             HorizontalDivider()
             DropdownMenuItem({ Text("Larger text") }, { onLook(look.copy(textZoom = (look.textZoom + 15).coerceAtMost(220))) })

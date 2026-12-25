@@ -78,8 +78,13 @@ fun ComposeContentTestRule.shoot(name: String, look: Look, dark: Boolean = false
     }
     waitForIdle()
     check()
+    picture(name, view)
+}
+
+/** Saves what [view] shows at this moment, when run with `-Pscreenshots`. */
+fun ComposeContentTestRule.picture(name: String, view: android.view.View) {
     val out = System.getProperty("screenshots") ?: return
-    runOnIdle {
+    runOnUiThread {
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
         File(out).mkdirs()

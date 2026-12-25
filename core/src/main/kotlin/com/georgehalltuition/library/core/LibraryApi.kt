@@ -1,8 +1,20 @@
 package com.georgehalltuition.library.core
 
+import java.io.IOException
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -13,6 +25,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 
 /**
  * The library API. Every call carries the bearer token, and a 401 is retried once
@@ -101,23 +114,59 @@ class LibraryApi(
         }.build()
         val request = Request.Builder().url(url).header("Accept", "application/json")
             .method(method, body?.toRequestBody(JSON)).build()
+        val text = exchange(http, request) { it.body.string() }
+        if (text.isBlank()) return JsonObject(emptyMap())
+        return runCatching { LibraryJson.parseToJsonElement(text) }.getOrElse { throw InvalidResponseException() }
+    }
+
+    /**
+     * Sends [request] as the signed-in person and hands a successful reply to [read], off the main
+     * thread. Cancelling cancels the call, even part-way through reading.
+     */
+    private suspend fun <T> exchange(client: OkHttpClient, request: Request, read: suspend (Response) -> T): T {
+        suspend fun <R> attempt(token: String, use: suspend (Response) -> R): R = coroutineScope {
+            val call = client.newCall(request.newBuilder().header("Authorization", "Bearer $token").build())
+            val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+                try { awaitCancellation() } finally { call.cancel() }
+            }
+            try {
+                call.await().use { response ->
+                    response.headers.getDate("Date")?.let { clockError = it.time - System.currentTimeMillis() }
+                    withContext(Dispatchers.IO) { use(response) }
+                }
+            } catch (e: IOException) {
+                // The person left, so the closed connection isn't a fault.
+                currentCoroutineContext().ensureActive()
+                throw e
+            } finally {
+                watcher.cancel()
+            }
+        }
+        suspend fun succeed(response: Response): T {
+            if (response.code !in 200..299) throw errorFrom(response.code, response.body.string())
+            return read(response)
+        }
         try {
             val token = tokens.accessToken()
-            var (status, text) = perform(request, token)
-            if (status == 401) {
-                // A refresh can't fix an unapproved client.
-                errorFrom(status, text).let { if (it is AppNotApprovedException) throw it }
-                val second = perform(request, tokens.accessTokenAfter401(token))
-                status = second.first
-                text = second.second
-                if (status == 401) {
-                    throw errorFrom(status, text) as? AppNotApprovedException ?: SessionEndedException()
+            var refused = false
+            val first = attempt(token) { response ->
+                if (response.code == 401) {
+                    // A refresh can't fix an unapproved client.
+                    errorFrom(401, response.body.string()).let { if (it is AppNotApprovedException) throw it }
+                    refused = true
+                    null
+                } else {
+                    succeed(response)
                 }
             }
-            if (status !in 200..299) throw errorFrom(status, text)
-            if (text.isBlank()) return JsonObject(emptyMap())
-            return runCatching { LibraryJson.parseToJsonElement(text) }
-                .getOrElse { throw InvalidResponseException() }
+            @Suppress("UNCHECKED_CAST")
+            if (!refused) return first as T
+            return attempt(tokens.accessTokenAfter401(token)) { response ->
+                if (response.code == 401) {
+                    throw errorFrom(401, response.body.string()) as? AppNotApprovedException ?: SessionEndedException()
+                }
+                succeed(response)
+            }
         } catch (e: LibraryException) {
             if (e is SessionEndedException || e is AppNotApprovedException ||
                 (e is ApiException && (e.isAccountDisabled || e.isAppReadingNotAllowed))
@@ -128,11 +177,64 @@ class LibraryApi(
         }
     }
 
-    private suspend fun perform(request: Request, token: String): Pair<Int, String> {
-        val authorised = request.newBuilder().header("Authorization", "Bearer $token").build()
-        return http.newCall(authorised).await().use { response ->
-            withContext(Dispatchers.IO) { response.code to response.body.string() }
+    /** How far this device's clock is from the library's, so a new chat starts at the library's "now". */
+    @Volatile private var clockError = 0L
+
+    fun libraryTime(): Instant = Instant.ofEpochMilli(System.currentTimeMillis() + clockError)
+
+    // Copilot. Answers can take a while to begin, so these calls wait longer.
+
+    private val patient by lazy { http.newBuilder().readTimeout(120, TimeUnit.SECONDS).build() }
+
+    fun copilot(bookId: String, openingText: suspend () -> String?): CopilotService = object : CopilotService {
+        override suspend fun cards(): List<CopilotCard> {
+            val text = openingText()?.take(4000)?.takeIf { it.isNotBlank() }
+            val body = JsonObject(text?.let { mapOf("page_text" to JsonPrimitive(it)) } ?: emptyMap())
+            return decodeList(items(call("POST", "suggestions", body.toString())), CopilotCard.serializer())
         }
+
+        override suspend fun messages() =
+            decodeList(items(call("GET", "messages")), CopilotMessage.serializer())
+
+        override suspend fun files() = decodeList(items(call("GET", "files")), CopilotFile.serializer())
+
+        private suspend fun call(method: String, name: String, body: String? = null) =
+            LibraryJson.parseToJsonElement(exchange(patient, request(method, name, body)) { it.body.string() })
+
+        override fun ask(question: CopilotQuestion): Flow<CopilotEvent> = channelFlow {
+            val body = AskJson.encodeToString(CopilotQuestion.serializer(), question)
+            exchange(patient, request("POST", "ask", body)) { response ->
+                CopilotStream.read(response.body.source()) { send(it) }
+            }
+        }
+
+        override suspend fun bookExists() = try {
+            book(bookId)
+            true
+        } catch (e: ApiException) {
+            !e.meansBookGone
+        }
+
+        private fun request(method: String, name: String, body: String?) = Request.Builder()
+            .url(
+                base.toHttpUrl().newBuilder().addPathSegment("books").addPathSegment(bookId)
+                    .addPathSegment("copilot").addPathSegment(name)
+                    .apply { if (name == "messages") addQueryParameter("limit", "200") }.build(),
+            )
+            // Compression would hold words back until there are enough of them.
+            .header("Accept-Encoding", "identity")
+            .method(method, body?.toRequestBody(JSON)).build()
+    }
+
+    /**
+     * A sheet as the library designed it. The address is built here rather than taken from the
+     * reply, so the token can only ever go to the library.
+     */
+    suspend fun copilotSheet(id: String): ByteArray {
+        val url = base.toHttpUrl().newBuilder().addPathSegment("copilot").addPathSegment("files").addPathSegment(id).build()
+        val bytes = exchange(patient, Request.Builder().url(url).header("Accept", "application/pdf").build()) { it.body.bytes() }
+        if (bytes.size < 5 || String(bytes, 0, 5, Charsets.US_ASCII) != "%PDF-") throw InvalidResponseException()
+        return bytes
     }
 
     private fun items(root: JsonElement): JsonArray? =
@@ -146,6 +248,7 @@ class LibraryApi(
 
     companion object {
         const val PAGE_SIZE = 200
+        private val AskJson = Json(LibraryJson) { encodeDefaults = true }
         private val JSON = "application/json".toMediaType()
     }
 }

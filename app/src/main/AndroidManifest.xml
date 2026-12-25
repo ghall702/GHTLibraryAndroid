@@ -47,6 +47,22 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false" />
 
+        <activity
+            android:name=".copilot.SheetActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Library" />
+
+        <!-- Lends one study sheet to the app a pupil shares it with. Books are out of its reach. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.sheets"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_sheets" />
+        </provider>
+
         <receiver android:name=".update.UpdateReceiver" android:exported="false" />
     </application>
 </manifest>
