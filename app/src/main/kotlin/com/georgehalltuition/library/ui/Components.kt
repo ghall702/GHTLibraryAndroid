@@ -64,6 +64,7 @@ private val coverTones = listOf(
 /** The public thumbnail, or a cloth-bound placeholder with the title on it. */
 @Composable
 fun BookCover(book: Book, modifier: Modifier = Modifier) {
+    if (LocalLook.current != Look.ANDROID14) return LookCover(book, modifier)
     var loaded by remember(book.coverThumbUrl) { mutableStateOf(false) }
     val tone = coverTones[Math.floorMod(book.id.hashCode(), coverTones.size)]
     BoxWithConstraints(
@@ -152,7 +153,7 @@ fun EmptyMessage(icon: ImageVector, title: String, text: String, modifier: Modif
     ) {
         Icon(icon, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.secondary)
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(text, textAlign = TextAlign.Center)
     }
 }
 
@@ -160,7 +161,7 @@ fun EmptyMessage(icon: ImageVector, title: String, text: String, modifier: Modif
 fun Banner(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
     Surface(
         modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
         Row(Modifier.padding(14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(20.dp))
@@ -201,7 +202,7 @@ fun InboxRow(item: InboxItem, onClick: () -> Unit) {
 
 /** The details recorded for a book. Blank ones are left out. */
 @Composable
-fun BookFacts(book: Book) {
+fun BookFacts(book: Book, muted: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     val facts = listOfNotNull(
         "Format" to book.formatLabel,
         book.pageCount?.takeIf { it > 0 }?.let { "Pages" to "$it" },
@@ -213,7 +214,7 @@ fun BookFacts(book: Book) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         facts.forEach { (name, value) ->
             Row {
-                Text(name, Modifier.width(96.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(name, Modifier.width(96.dp), color = muted)
                 Text(value, Modifier.weight(1f))
             }
         }

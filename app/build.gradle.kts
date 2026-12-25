@@ -67,6 +67,7 @@ android {
         isIncludeAndroidResources = true
         all {
             it.maxHeapSize = "3g"
+            it.maxParallelForks = 2
             if (project.hasProperty("screenshots")) {
                 it.systemProperty("screenshots", rootProject.file("docs/screenshots").path)
                 it.outputs.upToDateWhen { false }

@@ -11,3 +11,15 @@ keystore.properties
 *.aab
 !docs/**
 .DS_Store
+
+# Drawn by the tests, but not used in the README
+docs/screenshots/*-library.png
+docs/screenshots/*-book.png
+docs/screenshots/*-settings.png
+docs/screenshots/*-sign-in.png
+docs/screenshots/*-inbox.png
+docs/screenshots/*-dark.png
+docs/screenshots/*-shelf.png
+docs/screenshots/*-tablet.png
+!docs/screenshots/playground-*.png
+!docs/screenshots/reader-tablet.png

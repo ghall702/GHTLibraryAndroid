@@ -34,6 +34,8 @@ jobs:
       - name: Check the release is set up
         id: ready
         run: |
+          # Starts at 100 so it is always newer than anything published by hand.
+          echo "GHL_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
           if [ -n "$KEYSTORE" ]; then
             echo "yes=true" >> "$GITHUB_OUTPUT"
           else
@@ -51,7 +53,6 @@ jobs:
       - name: Build the signed app
         if: steps.ready.outputs.yes
         env:
-          GHL_VERSION_CODE: ${{ github.run_number }}
           GHL_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
           GHL_KEYSTORE_PASSWORD: ${{ secrets.GHL_KEYSTORE_PASSWORD }}
           GHL_KEY_ALIAS: ${{ secrets.GHL_KEY_ALIAS }}
@@ -66,5 +67,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" GeorgeHallLibrary.apk \
-            --target "$GITHUB_SHA" --title "George Hall Library 1.0.${{ github.run_number }}" --generate-notes
+          gh release create "v1.0.$GHL_VERSION_CODE" GeorgeHallLibrary.apk \
+            --target "$GITHUB_SHA" --title "George Hall Library 1.0.$GHL_VERSION_CODE" --generate-notes

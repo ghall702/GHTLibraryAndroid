@@ -35,16 +35,13 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -52,10 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,7 +59,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.georgehalltuition.library.BuildConfig
 import com.georgehalltuition.library.R
 import com.georgehalltuition.library.core.Book
 import com.georgehalltuition.library.core.Inbox
@@ -82,6 +75,7 @@ import java.time.LocalTime
 
 @Composable
 fun SignInScreen(notice: String?, busy: Boolean, onSignIn: () -> Unit) {
+    if (LocalLook.current != Look.ANDROID14) return LookSignIn(notice, busy, onSignIn)
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState()).padding(32.dp),
@@ -130,6 +124,7 @@ fun BlockedScreen(message: String, onBack: () -> Unit) {
 fun HomeScreen(
     me: Me,
     books: List<Book>?,
+    shelves: List<Shelf>,
     progress: List<ProgressRow>,
     inbox: Inbox,
     saved: Set<String>,
@@ -138,9 +133,13 @@ fun HomeScreen(
     onBook: (String) -> Unit,
     onInboxItem: (InboxItem) -> Unit,
     onLibrary: () -> Unit,
+    onShelf: (String) -> Unit,
     onInbox: () -> Unit,
     hour: Int = LocalTime.now().hour,
 ) {
+    if (LocalLook.current != Look.ANDROID14) {
+        return LookHome(me, books, shelves, progress, inbox, saved, online, onRead, onBook, onInboxItem, onLibrary, onShelf, onInbox, hour)
+    }
     val byId = remember(books) { books.orEmpty().associateBy { it.id } }
     val reading = remember(byId, progress) { progress.mapNotNull { p -> byId[p.bookId]?.let { it to p } }.take(12) }
     val newest = remember(books) { books.orEmpty().sortedByDescending { it.createdInstant }.take(12) }
@@ -210,6 +209,9 @@ fun LibraryScreen(
     onShelf: (String?) -> Unit,
     onBook: (String) -> Unit,
 ) {
+    if (LocalLook.current != Look.ANDROID14) {
+        return LookLibrary(books, shelves, query, shelfId, saved, syncing, syncError, onQuery, onShelf, onBook)
+    }
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             query, onQuery, Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp),
@@ -261,6 +263,9 @@ fun BookScreen(
     onRemove: () -> Unit,
     onSend: () -> Unit,
 ) {
+    if (LocalLook.current != Look.ANDROID14) {
+        return LookBookScreen(book, fullCover, offline, download, canRead, canSend, started, onRead, onKeep, onRemove, onSend)
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp, 12.dp, 24.dp, 40.dp),
         Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally,
@@ -329,6 +334,7 @@ fun BookScreen(
 
 @Composable
 fun InboxScreen(inbox: Inbox, onItem: (InboxItem) -> Unit, onReadAll: () -> Unit) {
+    if (LocalLook.current != Look.ANDROID14) return LookInbox(inbox, onItem, onReadAll)
     if (inbox.items.isEmpty()) {
         EmptyMessage(Icons.Outlined.Inbox, "Nothing here yet", "Books people send you will arrive here.")
         return
@@ -359,6 +365,7 @@ fun DownloadsScreen(
     onRemove: (String) -> Unit,
     onRenewAll: () -> Unit,
 ) {
+    if (LocalLook.current != Look.ANDROID14) return LookDownloads(rows, online, renewing, onRead, onRemove, onRenewAll)
     if (rows.isEmpty()) {
         EmptyMessage(
             Icons.Outlined.DownloadForOffline, "No books on this device",
@@ -403,39 +410,5 @@ fun DownloadsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-
-@Composable
-fun AccountScreen(me: Me, saved: List<OfflineRow>, onSignOut: () -> Unit) {
-    var confirming by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(16.dp)) {
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(20.dp), Arrangement.spacedBy(4.dp)) {
-                Text(me.displayName, style = MaterialTheme.typography.titleLarge)
-                Text(me.email)
-                if (me.role.isNotBlank()) {
-                    Text(
-                        me.role.replace('_', ' ').replaceFirstChar { it.uppercase() },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        ListItem(
-            { Text("Books on this device") },
-            supportingContent = { Text("${saved.size} kept offline · ${fileSize(saved.sumOf { it.sizeBytes })}") },
-        )
-        ListItem({ Text("App version") }, supportingContent = { Text(BuildConfig.VERSION_NAME) })
-        OutlinedButton({ confirming = true }, Modifier.fillMaxWidth()) { Text("Sign out") }
-    }
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("Sign out?") },
-            text = { Text("Books kept offline on this device will be deleted. You can save them again after signing in.") },
-            confirmButton = { TextButton({ confirming = false; onSignOut() }) { Text("Sign out") } },
-            dismissButton = { TextButton({ confirming = false }) { Text("Cancel") } },
-        )
     }
 }

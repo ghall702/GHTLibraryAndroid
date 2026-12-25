@@ -9,7 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inbox
@@ -18,6 +18,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -42,7 +43,6 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector) {
 }
 
 /** Top bar, plus tabs along the bottom on phones and down the side on wide screens. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppFrame(
     title: String,
@@ -53,12 +53,26 @@ fun AppFrame(
     onTab: (Tab) -> Unit,
     onBack: () -> Unit,
     onSend: () -> Unit,
-    onAccount: () -> Unit,
+    onSettings: () -> Unit,
     /** For screens that bring their own top bar. */
     bare: Boolean = false,
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     content: @Composable (PaddingValues) -> Unit,
+) {
+    if (LocalLook.current != Look.ANDROID14) {
+        LookFrame(title, tab, unread, TopActions(canSend, onSend, onSettings), onTab, onBack, bare, snackbar) { content(PaddingValues(0.dp)) }
+    } else {
+        PlainFrame(title, tab, unread, canSend, onTab, onBack, onSend, onSettings, bare, snackbar, content)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlainFrame(
+    title: String, tab: Tab?, unread: Int, canSend: Boolean, onTab: (Tab) -> Unit, onBack: () -> Unit, onSend: () -> Unit,
+    onSettings: () -> Unit, bare: Boolean, snackbar: SnackbarHostState, content: @Composable (PaddingValues) -> Unit,
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    StatusIcons(MaterialTheme.colorScheme.background == LightColors.background)
     val wide = maxWidth >= 600.dp
     Row(Modifier.fillMaxSize()) {
         if (wide) {
@@ -80,7 +94,7 @@ fun AppFrame(
                     actions = {
                         if (tab != null) {
                             if (canSend) IconButton(onSend) { Icon(Icons.AutoMirrored.Outlined.Send, "Send a book") }
-                            IconButton(onAccount) { Icon(Icons.Outlined.AccountCircle, "Account") }
+                            IconButton(onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
                         }
                     },
                 )

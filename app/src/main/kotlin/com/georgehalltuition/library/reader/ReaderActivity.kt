@@ -163,7 +163,8 @@ class ReaderActivity : ComponentActivity() {
         }
         model.open(id)
         setContent {
-            LibraryTheme {
+            val choice by libraryApp.looks.choice.collectAsStateWithLifecycle()
+            LibraryTheme(choice.shown) {
                 val library by model.library.collectAsStateWithLifecycle()
                 ReaderScreen(model, library, retry = { model.load(id) }, close = ::finish)
             }

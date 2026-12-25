@@ -2,9 +2,11 @@ package com.georgehalltuition.library
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import com.georgehalltuition.library.ui.DarkColors
 import com.georgehalltuition.library.ui.LightColors
+import com.georgehalltuition.library.ui.Look
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,7 +16,7 @@ class ThemeContrastTest {
         return (hi + .05f) / (lo + .05f)
     }
 
-    private fun check(c: ColorScheme) = mapOf(
+    private fun check(c: ColorScheme, look: String = "") = mapOf(
         "primary" to (c.primary to c.onPrimary),
         "primaryContainer" to (c.primaryContainer to c.onPrimaryContainer),
         "secondary" to (c.secondary to c.onSecondary),
@@ -27,7 +29,24 @@ class ThemeContrastTest {
         "errors" to (c.surface to c.error),
     ).forEach { (name, pair) ->
         val r = ratio(pair.first, pair.second)
-        assertTrue("$name is only $r:1", r >= 4.5f)
+        assertTrue("$look $name is only $r:1", r >= 4.5f)
+    }
+
+    @Test fun `every look can be read`() = Look.entries.forEach { look ->
+        val s = look.style
+        check(s.colors, look.label)
+        fun need(name: String, a: Color, b: Color, least: Float) {
+            val r = ratio(a, b)
+            assertTrue("${look.label} $name is only $r:1", r >= least)
+        }
+        // Glass takes on the colour behind it.
+        val card = s.card.compositeOver(s.colors.background)
+        need("card", card, s.onCard, 4.5f)
+        need("card muted", card, s.onCardMuted, 4.5f)
+        need("tabs", s.bar, s.onBar, 4.5f)
+        need("chosen tab", s.barPick.compositeOver(s.bar), s.onBarPick, 4.5f)
+        // Titles on covers are large.
+        s.covers.forEachIndexed { i, it -> need("cover $i", it.bg, it.ink, 4f) }
     }
 
     @Test fun `light theme meets AA`() = check(LightColors)

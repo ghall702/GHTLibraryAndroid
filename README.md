@@ -21,10 +21,10 @@ Browse every book you can read, keep books for offline reading, and turn pages w
 
 <br>
 
-<img src="docs/screenshots/home.png" width="24%" alt="Home, with books you are part-way through">
-<img src="docs/screenshots/library.png" width="24%" alt="The library, with shelves and search">
-<img src="docs/screenshots/book.png" width="24%" alt="A book's page, kept offline">
-<img src="docs/screenshots/home-dark.png" width="24%" alt="Home in the dark theme">
+<img src="docs/screenshots/playground-home.png" width="24%" alt="Home in the Playground look">
+<img src="docs/screenshots/comic-home.png" width="24%" alt="Home in the Comic Strip look">
+<img src="docs/screenshots/arcade-home.png" width="24%" alt="Home in the Arcade look">
+<img src="docs/screenshots/paper-home.png" width="24%" alt="Home in the Paper Cut look">
 
 </div>
 
@@ -38,7 +38,32 @@ Browse every book you can read, keep books for offline reading, and turn pages w
 
 Then sign in with your George Hall Tuition Microsoft 365 account and tap **Connect**.
 
-> Every version is on the [Releases page](https://github.com/ghall702/GHTLibraryAndroid/releases). To update, install the newer one over the top; your books stay put.
+> Every version is on the [Releases page](https://github.com/ghall702/GHTLibraryAndroid/releases). After that the app **updates itself**: it downloads new versions over Wi-Fi, and Android may ask you to confirm. Your books stay put.
+
+## Eleven looks. Pick yours.
+
+Choose one the first time you sign in, and change it whenever you like in **Settings**.
+
+<table>
+<tr>
+<td align="center" width="25%"><img src="docs/screenshots/playground-home.png" width="100%" alt="Playground: home"><br><b>Playground</b></td>
+<td align="center" width="25%"><img src="docs/screenshots/premiere-home.png" width="100%" alt="Premiere: home"><br><b>Premiere</b></td>
+<td align="center" width="25%"><img src="docs/screenshots/comic-home.png" width="100%" alt="Comic Strip: home"><br><b>Comic Strip</b></td>
+<td align="center" width="25%"><img src="docs/screenshots/story-home.png" width="100%" alt="Story World: home"><br><b>Story World</b></td>
+</tr>
+<tr>
+<td align="center" width="25%"><img src="docs/screenshots/aurora-home.png" width="100%" alt="Aurora: home"><br><b>Aurora</b></td>
+<td align="center" width="25%"><img src="docs/screenshots/cover-home.png" width="100%" alt="Cover Story: home"><br><b>Cover Story</b></td>
+<td align="center" width="25%"><img src="docs/screenshots/scrapbook-home.png" width="100%" alt="Scrapbook: home"><br><b>Scrapbook</b></td>
+<td align="center" width="25%"><img src="docs/screenshots/arcade-home.png" width="100%" alt="Arcade: home"><br><b>Arcade</b></td>
+</tr>
+<tr>
+<td align="center" width="25%"><img src="docs/screenshots/stacks-home.png" width="100%" alt="The Stacks: home"><br><b>The Stacks</b></td>
+<td align="center" width="25%"><img src="docs/screenshots/paper-home.png" width="100%" alt="Paper Cut: home"><br><b>Paper Cut</b></td>
+<td align="center" width="25%"><img src="docs/screenshots/android14-home.png" width="100%" alt="Android 14: home"><br><b>Android 14</b></td>
+<td align="center" width="25%"><img src="docs/screenshots/pick-look.png" width="100%" alt="Choosing a look"><br><b>You choose</b></td>
+</tr>
+</table>
 
 ## What it does
 
@@ -46,8 +71,9 @@ Then sign in with your George Hall Tuition Microsoft 365 account and tap **Conne
 | --- | --- |
 | 📚 **Your library** | Every book you're allowed to read, by shelf, with instant search by title, author, series or ISBN. |
 | 📖 **Pages that follow your finger** | Drag, swipe, or tap an edge. Pinch to zoom in on PDFs. Two-page spreads on tablets. |
-| 🌙 **Light and dark** | For the app and for the page, with adjustable text size in EPUBs. |
+| 🎨 **Your style** | Eleven looks, from comic book to arcade. Light or dark pages, and adjustable text size in EPUBs. |
 | ✈️ **Read offline** | Choose **Keep offline** to read without internet for 30 days. Saved books are encrypted and open only in this app. |
+| 🔄 **Always up to date** | New versions arrive by themselves. You can turn this off in Settings. |
 | 📨 **Sent to you** | Books your teachers send you arrive in your inbox, with an unread badge. |
 | 🧑‍🏫 **Send books** | Staff can send a book to students or colleagues with a note. |
 
@@ -57,10 +83,10 @@ Then sign in with your George Hall Tuition Microsoft 365 account and tap **Conne
 
 <br><br>
 
-<img src="docs/screenshots/inbox.png" width="24%" alt="Inbox">
-<img src="docs/screenshots/send-book.png" width="24%" alt="Sending a book">
-<img src="docs/screenshots/downloads.png" width="24%" alt="Books kept offline">
-<img src="docs/screenshots/sign-in.png" width="24%" alt="Sign-in screen">
+<img src="docs/screenshots/playground-inbox.png" width="24%" alt="Inbox">
+<img src="docs/screenshots/playground-send-book.png" width="24%" alt="Sending a book">
+<img src="docs/screenshots/playground-downloads.png" width="24%" alt="Books kept offline">
+<img src="docs/screenshots/playground-sign-in.png" width="24%" alt="Sign-in screen">
 
 <sub>Pictures show sample books and people.</sub>
 
@@ -93,7 +119,7 @@ To sign on your own machine instead, put the same values in `keystore.properties
 ```
 ./gradlew :core:test :app:testDebugUnitTest      # all tests
 ./gradlew :app:installDebug                      # onto a connected device
-./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest' -Pscreenshots   # redraw docs/screenshots
+./gradlew :app:testDebugUnitTest -Pscreenshots   # redraw docs/screenshots
 ```
 
 ### Layout
@@ -105,8 +131,13 @@ app/
   security/   Android Keystore key, encrypted settings and tokens
   data/       Session, per-person SQLCipher database, offline vault, reading records
   reader/     PDF (PDFium, from memory), EPUB (hardened WebView, from memory), reader screen
-  ui/         Screens, theme, navigation
+  ui/         Screens, the looks (Looks, Look*, Artwork), navigation
+  update/     Automatic updates from this repository's releases
 ```
+
+### Updates
+
+The app asks GitHub for this repository's latest release, once a day and when opened. It installs `GeorgeHallLibrary.apk` only if it matches GitHub's checksum, is this app, is a newer version, and is signed with the same key. So publish releases as `v1.0.<version code>`, always counting up, with that exact file name. Releases from GitHub Actions start at 101. Nothing about the reader is sent.
 
 ### How books are protected
 
@@ -124,6 +155,7 @@ app/
 
 ### Notes
 
+- The looks' fonts are open source; their licences are in `licences/fonts`.
 - Any assistant feature added later must be called **Copilot**, with no AI provider named.
 - As the brief asks, the app shows no in-app notice about reading records. The school's own privacy notice should cover this tracking.
 

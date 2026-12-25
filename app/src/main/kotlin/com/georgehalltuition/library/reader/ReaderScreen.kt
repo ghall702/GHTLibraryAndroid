@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -177,6 +178,9 @@ private fun EpubReader(state: ReaderState.Epub, model: ReaderViewModel, style: E
     )
 }
 
+private fun contrast(a: Color, b: Color): Float =
+    (maxOf(a.luminance(), b.luminance()) + .05f) / (minOf(a.luminance(), b.luminance()) + .05f)
+
 private fun ink(dark: Boolean) = if (dark) Color(0xFFE4DFD3) else Color(0xFF1F1C17)
 
 /** The reader's bars and menus around [content]. */
@@ -234,7 +238,7 @@ fun ReaderFrame(
                     LinearProgressIndicator(
                         progress = { page.first.toFloat() / page.second.coerceAtLeast(1) },
                         modifier = Modifier.fillMaxWidth(),
-                        color = if (look.dark) Color(0xFFE0BC68) else Color(0xFF122952),
+                        color = MaterialTheme.colorScheme.primary.let { if (contrast(it, paper) >= 3f) it else ink(look.dark) },
                         trackColor = ink(look.dark).copy(alpha = .15f),
                         drawStopIndicator = {},
                     )

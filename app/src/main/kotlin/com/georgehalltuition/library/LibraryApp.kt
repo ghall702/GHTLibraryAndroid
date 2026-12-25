@@ -25,6 +25,9 @@ import com.georgehalltuition.library.data.SessionManager
 import com.georgehalltuition.library.data.SessionState
 import com.georgehalltuition.library.security.KeystoreSealer
 import com.georgehalltuition.library.security.SecureStore
+import com.georgehalltuition.library.ui.LookStore
+import com.georgehalltuition.library.update.UpdateWorker
+import com.georgehalltuition.library.update.Updater
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -47,9 +50,15 @@ class LibraryApp : Application(), SingletonImageLoader.Factory {
 
     lateinit var session: SessionManager
         private set
+    lateinit var looks: LookStore
+        private set
+    lateinit var updater: Updater
+        private set
 
     override fun onCreate() {
         super.onCreate()
+        looks = LookStore(this)
+        updater = Updater(this, scope)
         val sealer = KeystoreSealer()
         session = SessionManager(
             this, scope, SecureStore(this, sealer), sealer,
@@ -60,6 +69,7 @@ class LibraryApp : Application(), SingletonImageLoader.Factory {
         )
         session.start()
         SyncWorker.schedule(this)
+        UpdateWorker.schedule(this)
         watchNetwork()
         watchForeground()
     }
@@ -86,6 +96,7 @@ class LibraryApp : Application(), SingletonImageLoader.Factory {
             private var polling: Job? = null
 
             override fun onStart(owner: LifecycleOwner) {
+                updater.opened()
                 polling = scope.launch {
                     session.state.collectLatest { state ->
                         val library = (state as? SessionState.SignedIn)?.library ?: return@collectLatest

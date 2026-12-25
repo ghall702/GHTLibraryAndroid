@@ -4,44 +4,40 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import com.georgehalltuition.library.core.Book
-import com.georgehalltuition.library.core.Inbox
-import com.georgehalltuition.library.core.InboxItem
-import com.georgehalltuition.library.core.LibraryJson
-import com.georgehalltuition.library.core.Me
+import androidx.compose.ui.test.performClick
 import com.georgehalltuition.library.core.PageLayout
 import com.georgehalltuition.library.core.Recipient
-import com.georgehalltuition.library.core.Series
-import com.georgehalltuition.library.core.Shelf
-import com.georgehalltuition.library.data.OfflineRow
-import com.georgehalltuition.library.data.ProgressRow
 import com.georgehalltuition.library.reader.PageSource
 import com.georgehalltuition.library.reader.PdfReader
 import com.georgehalltuition.library.reader.ReaderFrame
 import com.georgehalltuition.library.reader.ReaderLook
-import com.georgehalltuition.library.ui.AccountScreen
 import com.georgehalltuition.library.ui.AppFrame
 import com.georgehalltuition.library.ui.BookScreen
 import com.georgehalltuition.library.ui.DownloadsScreen
 import com.georgehalltuition.library.ui.HomeScreen
 import com.georgehalltuition.library.ui.InboxScreen
 import com.georgehalltuition.library.ui.LibraryScreen
-import com.georgehalltuition.library.ui.LibraryTheme
+import com.georgehalltuition.library.ui.Look
+import com.georgehalltuition.library.ui.PickLookScreen
 import com.georgehalltuition.library.ui.SendBookScreen
+import com.georgehalltuition.library.ui.SettingsScreen
 import com.georgehalltuition.library.ui.SignInScreen
 import com.georgehalltuition.library.ui.Tab
-import java.io.File
-import java.time.Instant
-import java.time.temporal.ChronoUnit
+import com.georgehalltuition.library.update.UpdateState
 import kotlinx.coroutines.flow.emptyFlow
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -49,121 +45,117 @@ import org.robolectric.annotation.GraphicsMode
 private const val PHONE = "w400dp-h840dp-port-420dpi"
 private const val TABLET = "w1180dp-h780dp-land-320dpi"
 
-/**
- * Draws the real screens with invented sample books, and checks each has its key content.
- * Run with `-Pscreenshots` to refresh the pictures in docs/screenshots.
- */
+@Composable
+private fun Framed(tab: Tab?, title: String, content: @Composable () -> Unit) =
+    AppFrame(title, tab, 2, true, {}, {}, {}, {}) { Box(Modifier.padding(it)) { content() } }
+
+@Composable
+private fun Home() = Framed(Tab.HOME, "George Hall Library") {
+    HomeScreen(Samples.manager, Samples.books, Samples.shelves, Samples.progress, Samples.inbox, Samples.saved, true, {}, {}, {}, {}, {}, {}, hour = 9)
+}
+
+@Composable
+private fun Library(shelf: String? = null) = Framed(Tab.LIBRARY, "Library") {
+    LibraryScreen(Samples.books, Samples.shelves, "", shelf, Samples.saved, false, null, {}, {}, {})
+}
+
+@Composable
+private fun Settings() = Framed(null, "Settings") {
+    SettingsScreen(Samples.manager, Samples.offline, UpdateState.UpToDate, true, {}, {}, {}, {})
+}
+
+/** Every look draws every main screen, with its working parts present. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = PHONE, application = android.app.Application::class)
+class LooksTest(private val look: Look) {
+    @get:Rule val compose = createComposeRule()
+
+    private fun name(screen: String) = "${look.name.lowercase()}-$screen"
+    private fun says(text: String) = compose.onNodeWithText(text, substring = true).assertExists()
+
+    @Test fun home() = compose.shoot(name("home"), look, check = { compose.onNodeWithContentDescription("Settings").assertExists() }) { Home() }
+
+    @Test fun library() = compose.shoot(name("library"), look, check = { compose.onNodeWithContentDescription("Settings").assertExists() }) { Library() }
+
+    @Test fun book() = compose.shoot(name("book"), look, check = { says("Send book"); says("Kept offline until") }) {
+        Framed(null, "") {
+            BookScreen(Samples.books[1], null, Samples.offline[1], null, true, true, false, {}, {}, {}, {})
+        }
+    }
+
+    @Test fun settings() = compose.shoot(name("settings"), look, check = { says("Update automatically"); says("Sign out"); says("Change") }) { Settings() }
+
+    @Test fun inbox() = compose.shoot(name("inbox"), look, check = { says("Mark all read") }) {
+        Framed(Tab.INBOX, "Inbox") { InboxScreen(Samples.inbox, {}, {}) }
+    }
+
+    @Test fun signIn() = compose.shoot(name("sign-in"), look, check = { says("Sign in with Microsoft") }) { SignInScreen(null, false) {} }
+
+    companion object {
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun looks() = Look.entries.map { arrayOf<Any>(it) }
+    }
+}
+
+/** The remaining screens, and what choosing a look does. Pictures are saved with `-Pscreenshots`. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = PHONE, application = android.app.Application::class)
 class ScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
-    private val shelves = listOf("Maths", "Science", "English", "History", "Exam practice")
-        .mapIndexed { i, n -> Shelf("s$i", n, sortOrder = i.toDouble()) }
+    private fun says(text: String) = compose.onNodeWithText(text, substring = true).assertExists()
 
-    private fun sample(i: Int, title: String, author: String, shelf: Int, format: String, pages: Int) = Book(
-        "sample-$i", title = title, authors = listOf(author), format = format, pageCount = pages,
-        shelves = listOf(shelves[shelf]), createdAt = "2026-11-${10 + i}T09:00:00+00:00",
-        summary = "A clear, friendly guide with worked examples, short exercises and full answers at the back.",
-    )
+    @Test fun homeDark() = compose.shoot("android14-home-dark", Look.ANDROID14, true, { says("Good morning, Sam") }) { Home() }
 
-    private val books = listOf(
-        sample(0, "Algebra, Step by Step", "R. Example", 0, "pdf", 212),
-        sample(1, "The Living Cell", "J. Sample", 1, "epub", 184),
-        sample(2, "Reading Poetry Closely", "A. Placeholder", 2, "epub", 156),
-        sample(3, "Forces and Motion", "J. Sample", 1, "pdf", 240),
-        sample(4, "Life in Tudor England", "M. Specimen", 3, "epub", 198),
-        sample(5, "Geometry Problems", "R. Example", 0, "pdf", 128),
-        sample(6, "Practice Papers: Set A", "George Hall Tuition", 4, "pdf", 64),
-        sample(7, "Writing to Persuade", "A. Placeholder", 2, "pdf", 142),
-        sample(8, "Atoms and Bonds", "J. Sample", 1, "pdf", 176),
-    ).let { it.toMutableList().apply { this[0] = this[0].copy(series = Series(title = "Step by Step", index = 1.0)) } }
+    @Test fun picker() = compose.shoot("pick-look", Look.PLAYGROUND, check = { says("Use Playground") }) { PickLookScreen(Look.PLAYGROUND, null) {} }
 
-    private val manager = Me("me", "sam@example.com", "Sam Example", "supervisor", canSendBooks = true)
-
-    private fun ago(hours: Long) = Instant.now().minus(hours, ChronoUnit.HOURS).toString()
-    private val inbox = Inbox(
-        2,
-        listOf(
-            InboxItem("1", body = "Try chapter 3 before Thursday’s lesson.", bookId = "sample-0",
-                bookTitle = books[0].title, senderName = "Alex Teacher", createdAt = ago(2)),
-            InboxItem("2", body = "This one goes well with our cells topic.", bookId = "sample-1",
-                bookTitle = books[1].title, senderName = "Alex Teacher", createdAt = ago(26)),
-            InboxItem("3", isRead = true, bookId = "sample-6", bookTitle = books[6].title,
-                senderName = "Robin Tutor", createdAt = ago(80)),
-        ),
-    )
-    private val progress = listOf(0 to 74, 4 to 31, 2 to 140, 8 to 12)
-        .map { (i, p) -> ProgressRow("sample-$i", p, books[i].pageCount!!, 0, 0f, 0) }
-    private val offline = listOf(0, 1, 6).map { i ->
-        OfflineRow(
-            "sample-$i", "me", "$i.ghl", ByteArray(0), Instant.parse("2027-01-22T09:00:00Z").toEpochMilli(), 0,
-            (i + 2) * 4_300_000L, books[i].format, LibraryJson.encodeToString(Book.serializer(), books[i]),
-        )
+    @Test fun pickingALook() {
+        var picked: Look? = null
+        compose.setContent { PickLookScreen(Look.PLAYGROUND, null) { picked = it } }
+        compose.onNodeWithContentDescription("Comic Strip.", substring = true).performClick()
+        assertEquals(null, picked)
+        compose.onNodeWithText("Use Comic Strip").performClick()
+        assertEquals(Look.COMIC, picked)
     }
-    private val saved = offline.map { it.bookId }.toSet()
 
-    private fun shoot(name: String, expect: String, dark: Boolean = false, content: @Composable () -> Unit) {
-        lateinit var view: android.view.View
-        compose.setContent {
-            view = androidx.compose.ui.platform.LocalView.current
-            LibraryTheme(dark) { Surface(content = content) }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithText(expect, substring = true).assertExists()
-        val out = System.getProperty("screenshots") ?: return
-        compose.runOnIdle {
-            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(Canvas(bitmap))
-            File(out).mkdirs()
-            File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    @Test fun changingLookWhileOpen() {
+        var look by mutableStateOf(Look.ANDROID14)
+        compose.setContent { com.georgehalltuition.library.ui.LibraryTheme(look) { Home() } }
+        Look.entries.forEach {
+            look = it
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Settings").assertExists()
         }
     }
 
-    @Composable
-    private fun Framed(tab: Tab?, title: String, content: @Composable () -> Unit) =
-        AppFrame(title, tab, 2, true, {}, {}, {}, {}) { Box(Modifier.padding(it)) { content() } }
-
-    @Composable
-    private fun Home() = Framed(Tab.HOME, "George Hall Library") {
-        HomeScreen(manager, books, progress, inbox, saved, true, {}, {}, {}, {}, {}, hour = 9)
+    @Test fun downloads() = compose.shoot("playground-downloads", Look.PLAYGROUND, check = { says("Renew all") }) {
+        Framed(Tab.DOWNLOADS, "Downloads") { DownloadsScreen(Samples.offline, true, false, {}, {}, {}) }
     }
 
-    @Composable
-    private fun Library() = Framed(Tab.LIBRARY, "Library") {
-        LibraryScreen(books, shelves, "", null, saved, false, null, {}, {}, {})
-    }
+    @Test fun shelf() = compose.shoot("playground-shelf", Look.PLAYGROUND) { Library("s1") }
 
-    @Test fun signIn() = shoot("sign-in", "Sign in with Microsoft") { SignInScreen(null, false) {} }
-    @Test fun home() = shoot("home", "Good morning, Sam") { Home() }
-    @Test fun homeDark() = shoot("home-dark", "Good morning, Sam", dark = true) { Home() }
-    @Test fun library() = shoot("library", "Exam practice") { Library() }
-    @Test fun inbox() = shoot("inbox", "Mark all read") { Framed(Tab.INBOX, "Inbox") { InboxScreen(inbox, {}, {}) } }
-    @Test fun account() = shoot("account", "Sign out") { Framed(null, "Account") { AccountScreen(manager, offline) {} } }
-
-    @Test fun downloads() = shoot("downloads", "Renew all") {
-        Framed(Tab.DOWNLOADS, "Downloads") { DownloadsScreen(offline, true, false, {}, {}, {}) }
-    }
-
-    @Test fun book() = shoot("book", "Remove from this device") {
-        Framed(null, "") { BookScreen(books[0], null, offline[0], null, true, true, true, {}, {}, {}, {}) }
-    }
-
-    @Test fun sendBook() = shoot("send-book", "Note (optional)") {
+    @Test fun sendBook() = compose.shoot("playground-send-book", Look.PLAYGROUND, check = { says("Note (optional)") }) {
         val people = listOf("Ada Student", "Ben Student", "Cleo Student", "Dev Student", "Robin Tutor")
             .mapIndexed { i, n -> Recipient("p$i", "${n.substringBefore(' ').lowercase()}@example.com", n) }
         SendBookScreen(
-            books[0], false, books, "", {}, {}, null, people, people.take(2), "", {}, {},
+            Samples.books[0], false, Samples.books, "", {}, {}, null, people, people.take(2), "", {}, {},
             "Have a go at chapter 3 before Thursday.", {}, null, false, {}, {},
         )
     }
 
-    @Test @Config(qualifiers = TABLET) fun libraryTablet() = shoot("library-tablet", "Exam practice") { Library() }
+    @Test @Config(qualifiers = TABLET) fun homeTablet() = compose.shoot("paper-home-tablet", Look.PAPER) { Home() }
 
-    @Test @Config(qualifiers = TABLET) fun readerTablet() = shoot("reader-tablet", "Page 74 of 212") {
+    @Test @Config(qualifiers = TABLET) fun libraryTablet() = compose.shoot("playground-library-tablet", Look.PLAYGROUND) { Library() }
+
+    @Test @Config(qualifiers = TABLET) fun bookTablet() = compose.shoot("story-book-tablet", Look.STORY) {
+        Framed(null, "") { BookScreen(Samples.books[2], null, null, null, true, true, false, {}, {}, {}, {}) }
+    }
+
+    @Test @Config(qualifiers = TABLET) fun readerTablet() = compose.shoot("reader-tablet", Look.PLAYGROUND, check = { says("Page 74 of 212") }) {
         val look = ReaderLook(false, PageLayout.AUTO, 100)
-        ReaderFrame(books[0], 74 to 212, look, true, true, false, {}, {}, {}) {
+        ReaderFrame(Samples.books[0], 74 to 212, look, true, true, false, {}, {}, {}) {
             PdfReader(SamplePages, 74, true, true, false, emptyFlow(), {}, {})
         }
     }

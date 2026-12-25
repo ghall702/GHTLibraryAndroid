@@ -6,9 +6,12 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 
 val Navy = Color(0xFF122952)
 val Gold = Color(0xFFCCA345)
@@ -58,6 +61,33 @@ private val Type = Typography().let {
     )
 }
 
+private val types = HashMap<Look, Typography>()
+
+private fun typeFor(look: Look): Typography = types.getOrPut(look) {
+    if (look == Look.ANDROID14) return@getOrPut Type
+    val s = look.style
+    fun TextStyle.big() = copy(
+        fontFamily = s.display, fontWeight = s.weight, letterSpacing = s.tracking.em,
+        fontSize = fontSize * s.scale, lineHeight = fontSize * s.scale * 1.12f,
+    )
+    fun TextStyle.small() = copy(fontFamily = s.body)
+    fun TextStyle.bold() = copy(fontFamily = s.body, fontWeight = FontWeight.Bold)
+    Typography().run {
+        Typography(
+            displayLarge.big(), displayMedium.big(), displaySmall.big(),
+            headlineLarge.big(), headlineMedium.big(), headlineSmall.big(),
+            titleLarge.big(), titleMedium.bold(), titleSmall.bold(),
+            bodyLarge.small(), bodyMedium.small(), bodySmall.small(),
+            labelLarge.bold(), labelMedium.bold(), labelSmall.bold(),
+        )
+    }
+}
+
+/** Only Android 14 follows the phone's dark setting; the others are what they are. */
 @Composable
-fun LibraryTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) =
-    MaterialTheme(if (dark) DarkColors else LightColors, typography = Type, content = content)
+fun LibraryTheme(look: Look, dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val colors = if (look != Look.ANDROID14) look.style.colors else if (dark) DarkColors else LightColors
+    CompositionLocalProvider(LocalLook provides look) {
+        MaterialTheme(colors, typography = typeFor(look), content = content)
+    }
+}

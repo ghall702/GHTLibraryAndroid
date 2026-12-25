@@ -19,6 +19,7 @@ import com.georgehalltuition.library.data.SessionState
 import com.georgehalltuition.library.ui.BlockedScreen
 import com.georgehalltuition.library.ui.LibraryNavigation
 import com.georgehalltuition.library.ui.LibraryTheme
+import com.georgehalltuition.library.ui.PickLookScreen
 import com.georgehalltuition.library.ui.SignInScreen
 
 class MainActivity : ComponentActivity() {
@@ -29,7 +30,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handleCallback(intent)
         setContent {
-            LibraryTheme {
+            val choice by libraryApp.looks.choice.collectAsStateWithLifecycle()
+            LibraryTheme(choice.shown) {
                 Surface(Modifier.fillMaxSize()) {
                     val state by session.state.collectAsStateWithLifecycle()
                     val online by libraryApp.online.collectAsStateWithLifecycle()
@@ -38,7 +40,12 @@ class MainActivity : ComponentActivity() {
                         is SessionState.SignedOut -> SignInScreen(s.notice, s.busy, ::signIn)
                         is SessionState.Blocked -> BlockedScreen(s.message, session::dismissBlocked)
                         is SessionState.SignedIn -> key(s.library) {
-                            LibraryNavigation(s.library, online) { session.signOut() }
+                            val me by s.library.me.collectAsStateWithLifecycle()
+                            if (choice.isBy(me.id)) {
+                                LibraryNavigation(s.library, online, libraryApp.updater, { libraryApp.looks.pick(it, me.id) }) { session.signOut() }
+                            } else {
+                                PickLookScreen(choice.shown, null) { libraryApp.looks.pick(it, me.id) }
+                            }
                         }
                     }
                 }

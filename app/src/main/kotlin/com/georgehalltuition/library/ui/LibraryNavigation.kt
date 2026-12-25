@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +39,8 @@ import com.georgehalltuition.library.core.LibraryException
 import com.georgehalltuition.library.core.userMessage
 import com.georgehalltuition.library.data.UserLibrary
 import com.georgehalltuition.library.reader.ReaderActivity
+import com.georgehalltuition.library.update.UpdateState
+import com.georgehalltuition.library.update.Updater
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -44,12 +48,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun LibraryNavigation(library: UserLibrary, online: Boolean, onSignOut: () -> Unit) {
+fun LibraryNavigation(library: UserLibrary, online: Boolean, updater: Updater, onPick: (Look) -> Unit, onSignOut: () -> Unit) {
     val nav = rememberNavController()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     val me by library.me.collectAsStateWithLifecycle()
+    val shelves by library.shelves.collectAsStateWithLifecycle()
+    val updates by updater.state.collectAsStateWithLifecycle()
+    val automatic by updater.automatic.collectAsStateWithLifecycle()
+    var openShelf by rememberSaveable { mutableStateOf<String?>(null) }
     val books by library.books.collectAsStateWithLifecycle()
     val inbox by library.inbox.collectAsStateWithLifecycle()
     val offline by library.offline.collectAsStateWithLifecycle()
@@ -58,6 +66,13 @@ fun LibraryNavigation(library: UserLibrary, online: Boolean, onSignOut: () -> Un
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(library) { library.vault.messages.collect { snackbar.showSnackbar(it) } }
+    val ready = (updates as? UpdateState.Ready)?.version
+    LaunchedEffect(ready) {
+        if (ready != null && automatic) {
+            val answer = snackbar.showSnackbar("A new version of the app is ready.", "Install", withDismissAction = true, SnackbarDuration.Indefinite)
+            if (answer == SnackbarResult.ActionPerformed) updater.next()
+        }
+    }
 
     fun openTab(tab: Tab) = nav.navigate(tab.route) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -74,25 +89,26 @@ fun LibraryNavigation(library: UserLibrary, online: Boolean, onSignOut: () -> Un
     val title = when {
         tab == Tab.HOME || route == null -> "George Hall Library"
         tab != null -> tab.label
-        route == ACCOUNT -> "Account"
+        route == SETTINGS -> "Settings"
         else -> ""
     }
     AppFrame(
         title, tab, inbox.unread, me.canSendBooks,
         onTab = ::openTab, onBack = { nav.popBackStack() },
-        onSend = { nav.navigate("send") }, onAccount = { nav.navigate(ACCOUNT) }, snackbar = snackbar,
-        bare = route == SEND,
+        onSend = { nav.navigate("send") }, onSettings = { nav.navigate(SETTINGS) }, snackbar = snackbar,
+        bare = route == SEND || route == LOOKS,
     ) { inner ->
         NavHost(nav, Tab.HOME.route, Modifier.padding(inner)) {
             composable(Tab.HOME.route) {
                 HomeScreen(
-                    me, books, progress, inbox, saved, online,
+                    me, books, shelves, progress, inbox, saved, online,
                     onRead = ::read, onBook = { nav.navigate("book/$it") }, onInboxItem = ::openItem,
-                    onLibrary = { openTab(Tab.LIBRARY) }, onInbox = { openTab(Tab.INBOX) },
+                    onLibrary = { openTab(Tab.LIBRARY) }, onShelf = { openShelf = it; openTab(Tab.LIBRARY) },
+                    onInbox = { openTab(Tab.INBOX) },
                 )
             }
             composable(Tab.LIBRARY.route) {
-                LibraryRoute(library, saved) { nav.navigate("book/$it") }
+                LibraryRoute(library, saved, openShelf, { openShelf = it }) { nav.navigate("book/$it") }
             }
             composable(Tab.INBOX.route) {
                 InboxScreen(inbox, ::openItem) { library.markRead(null) }
@@ -111,7 +127,12 @@ fun LibraryNavigation(library: UserLibrary, online: Boolean, onSignOut: () -> Un
                     },
                 )
             }
-            composable(ACCOUNT) { AccountScreen(me, offline, onSignOut) }
+            composable(SETTINGS) {
+                SettingsScreen(me, offline, updates, automatic, { nav.navigate(LOOKS) }, updater::setAutomatic, updater::next, onSignOut)
+            }
+            composable(LOOKS) {
+                PickLookScreen(LocalLook.current, { nav.popBackStack() }) { onPick(it); nav.popBackStack() }
+            }
             composable(BOOK) { entry ->
                 val id = entry.arguments?.getString("id").orEmpty()
                 BookRoute(library, id, onRead = { read(id) }, onSend = { nav.navigate("send?book=$id") })
@@ -125,18 +146,20 @@ fun LibraryNavigation(library: UserLibrary, online: Boolean, onSignOut: () -> Un
     }
 }
 
-private const val ACCOUNT = "account"
+private const val SETTINGS = "settings"
+private const val LOOKS = "looks"
 private const val BOOK = "book/{id}"
 private const val SEND = "send?book={book}"
 
 @Composable
-private fun LibraryRoute(library: UserLibrary, saved: Set<String>, onBook: (String) -> Unit) {
+private fun LibraryRoute(
+    library: UserLibrary, saved: Set<String>, shelf: String?, onShelf: (String?) -> Unit, onBook: (String) -> Unit,
+) {
     val all by library.books.collectAsStateWithLifecycle()
     val shelves by library.shelves.collectAsStateWithLifecycle()
     val syncing by library.syncing.collectAsStateWithLifecycle()
     val syncError by library.syncError.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var shelf by rememberSaveable { mutableStateOf<String?>(null) }
 
     // The whole catalogue is on the device, so what's typed is matched here at once. The library's
     // own search then adds anything it knows about that a local match would miss.
@@ -155,7 +178,7 @@ private fun LibraryRoute(library: UserLibrary, saved: Set<String>, onBook: (Stri
         } catch (_: LibraryException) {
         }
     }
-    LibraryScreen(shown, shelves, query, shelf, saved, syncing, syncError, { query = it }, { shelf = it }, onBook)
+    LibraryScreen(shown, shelves, query, shelf, saved, syncing, syncError, { query = it }, onShelf, onBook)
 }
 
 @Composable
