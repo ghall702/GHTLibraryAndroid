@@ -22,4 +22,8 @@ docs/screenshots/*-dark.png
 docs/screenshots/*-shelf.png
 docs/screenshots/*-tablet.png
 !docs/screenshots/playground-*.png
-!docs/screenshots/reader-tablet.png
+docs/screenshots/turn-*.png
+docs/screenshots/copilot-*.png
+!docs/screenshots/copilot-new.png
+!docs/screenshots/copilot-chat.png
+!docs/screenshots/copilot-offline.png

@@ -70,7 +70,8 @@ Choose one the first time you sign in, and change it whenever you like in **Sett
 | | |
 | --- | --- |
 | 📚 **Your library** | Every book you're allowed to read, by shelf, with instant search by title, author, series or ISBN. |
-| 📖 **Pages that follow your finger** | Drag, swipe, or tap an edge. Pinch to zoom in on PDFs. Two-page spreads on tablets. |
+| 📖 **Pages that follow your finger** | PDF pages curl like paper as you drag them, with a real recorded page-turn sound (you can switch it off). Pinch to zoom in. Two-page spreads on tablets. |
+| 💬 **Ask Copilot** | Ask about the page you're on, or have Copilot make flashcards, summaries and quizzes as PDF sheets to save, share or print. |
 | 🎨 **Your style** | Eleven looks, from comic book to arcade. Light or dark pages, and adjustable text size in EPUBs. |
 | ✈️ **Read offline** | Choose **Keep offline** to read without internet for 30 days. Saved books are encrypted and open only in this app. |
 | 🔄 **Always up to date** | New versions arrive by themselves. You can turn this off in Settings. |
@@ -79,7 +80,16 @@ Choose one the first time you sign in, and change it whenever you like in **Sett
 
 <div align="center">
 
-<img src="docs/screenshots/reader-tablet.png" width="80%" alt="Reading a two-page spread on a tablet">
+<img src="docs/page-turn.gif" width="80%" alt="A page of a book curling over as it is dragged, then turning back">
+
+<br><br>
+
+### Ask Copilot
+
+<img src="docs/screenshots/copilot-new.png" width="24%" alt="Ask Copilot: a new chat with buttons to make flashcards, a summary sheet or a recap quiz">
+<img src="docs/screenshots/copilot-chat.png" width="24%" alt="Ask Copilot: an answer about the book, with study sheets to download">
+<img src="docs/screenshots/copilot-offline.png" width="24%" alt="Ask Copilot without internet: downloaded sheets still open">
+<img src="docs/screenshots/reader-phone.png" width="24%" alt="The Copilot button at the top of a book">
 
 <br><br>
 
@@ -127,11 +137,12 @@ To sign on your own machine instead, put the same values in `keystore.properties
 
 ```
 core/   Plain Kotlin, no Android: OAuth + PKCE, API client, .ghl cipher, licence rules,
-        reading-event queue, EPUB parsing, search. Most tests live here.
+        reading-event queue, EPUB parsing, search, page-fold geometry, Copilot chat. Most tests live here.
 app/
   security/   Android Keystore key, encrypted settings and tokens
   data/       Session, per-person SQLCipher database, offline vault, reading records
   reader/     PDF (PDFium, from memory), EPUB (hardened WebView, from memory), reader screen
+  copilot/    Ask Copilot, its study sheets, and the only file provider
   ui/         Screens, the looks (Looks, Look*, Artwork), navigation
   update/     Automatic updates from this repository's releases
 ```
@@ -150,14 +161,15 @@ The app asks GitHub for this repository's latest release, once a day and when op
   ```
 - Each book key is wrapped by a non-exportable Android Keystore key, inside a SQLCipher database whose own key is wrapped the same way.
 - PDFs are read by PDFium through a memory callback; EPUB pages are served to a WebView with JavaScript, file access and the network off.
-- The reader sets `FLAG_SECURE`. There is no share, print, export, copy or file provider. Backup and device transfer are off.
+- The reader sets `FLAG_SECURE`. Books can't be shared, printed, exported or copied. Backup and device transfer are off.
+- Copilot study sheets are the pupil's own, so they can be. They live in `filesDir/copilot/<person>`, the only folder the file provider can reach, and are deleted on sign-out.
 - Copies are deleted on expiry, sign-out, a change of account, `account_disabled`, `app_reading_not_allowed`, or when the library refuses that book (404, or 403 `forbidden` for its file). Turning the clock back doesn't extend a licence.
 - If a session merely expires, saved books stay encrypted for the same person's next sign-in, and are deleted if anyone else signs in.
 
 ### Notes
 
 - The looks' fonts are open source; their licences are in `licences/fonts`.
-- Any assistant feature added later must be called **Copilot**, with no AI provider named.
+- The assistant is called **Copilot** and nothing else. The app talks only to the library's own API: no AI SDK, key or model name. Conversations are never written to the device or logged.
 - As the brief asks, the app shows no in-app notice about reading records. The school's own privacy notice should cover this tracking.
 
 </details>

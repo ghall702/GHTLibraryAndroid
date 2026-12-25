@@ -242,18 +242,15 @@ class EpubPageView(
                 super.onTouchEvent(event)
             }
             MotionEvent.ACTION_MOVE -> {
-                val dx = event.x - downX
-                val dy = event.y - downY
-                if (!moved && !SwipeRules.isTap(dx / density, dy / density)) {
-                    moved = true
-                    dragging = abs(dx) > abs(dy)
-                    cancelPageTouch(event)
-                }
-                if (dragging) drag(dx)
+                noticeMove(event)
+                if (dragging) drag(event.x - downX)
             }
-            MotionEvent.ACTION_UP -> when {
-                dragging -> settle(event.x - downX, event.y - downY, event.eventTime - event.downTime)
-                !moved -> {
+            MotionEvent.ACTION_UP -> {
+                // A struggling device may report where a swipe ended and nothing in between.
+                noticeMove(event)
+                if (dragging) {
+                    settle(event.x - downX, event.y - downY, event.eventTime - event.downTime)
+                } else if (!moved) {
                     val onLink = hitTestResult.type == HitTestResult.SRC_ANCHOR_TYPE ||
                         hitTestResult.type == HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                     super.onTouchEvent(event)
@@ -266,6 +263,15 @@ class EpubPageView(
             }
         }
         return true
+    }
+
+    private fun noticeMove(event: MotionEvent) {
+        val dx = event.x - downX
+        val dy = event.y - downY
+        if (moved || SwipeRules.isTap(dx / density, dy / density)) return
+        moved = true
+        dragging = abs(dx) > abs(dy)
+        cancelPageTouch(event)
     }
 
     private fun cancelPageTouch(event: MotionEvent) {

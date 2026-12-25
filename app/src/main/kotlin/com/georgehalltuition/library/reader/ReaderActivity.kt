@@ -271,6 +271,11 @@ class ReaderActivity : ComponentActivity() {
     /** Keyboards, clickers and smartboard pens, before the views see them and move the focus instead. */
     @SuppressLint("RestrictedApi") // Activity's own method is public; only androidx's copy is marked.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            // A focused button would use up the first press just to let go of the focus.
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+            return true
+        }
         val pageKey = event.keyCode == KeyEvent.KEYCODE_PAGE_DOWN || event.keyCode == KeyEvent.KEYCODE_PAGE_UP
         val turn = when (event.keyCode) {
             KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_SPACE -> Turn.NEXT

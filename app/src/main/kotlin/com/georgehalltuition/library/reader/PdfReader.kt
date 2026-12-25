@@ -388,7 +388,7 @@ private class PageArtist(private val dark: Boolean, private val density: Float) 
 
     /** Light and dark across the curve of the paper, so the page looks bent and not just folded. */
     private fun bend(c: Canvas, from: Point, way: Point, width: Float, strength: Float) {
-        val shine = (if (dark) .10f else .55f) * strength
+        val shine = (if (dark) .08f else .38f) * strength
         shade.shader = LinearGradient(
             from.x, from.y, from.x + way.x * width, from.y + way.y * width,
             intArrayOf(black(.30f * strength), black(.10f * strength), white(shine), black(.05f * strength), black(.10f * strength)),

@@ -30,6 +30,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import androidx.core.content.FileProvider
+import com.georgehalltuition.library.copilot.asPageImage
+import com.georgehalltuition.library.copilot.picture
+import com.georgehalltuition.library.core.CopilotFile
+import com.georgehalltuition.library.data.CopilotSheets
+import com.georgehalltuition.library.reader.EpubPageView
+import com.georgehalltuition.library.reader.PageSound
+import com.georgehalltuition.library.reader.ReaderActivity
 import com.georgehalltuition.library.core.Book
 import com.georgehalltuition.library.core.BookDownloader
 import com.georgehalltuition.library.core.LibraryApi
@@ -62,8 +70,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Rule
@@ -90,6 +100,7 @@ class OnDeviceTest {
         repeat(5) { i ->
             val page = document.startPage(PdfDocument.PageInfo.Builder(400, 560, i + 1).create())
             page.canvas.drawRect(100f, 100f, 300f, 300f, Paint().apply { color = Color.RED })
+            page.canvas.drawText("Down by the bulrushes, on page ${i + 1}, lay Brenda the duck.", 30f, 60f, Paint().apply { textSize = 12f })
             document.finishPage(page)
         }
         document.writeTo(out)
@@ -177,6 +188,12 @@ class OnDeviceTest {
         return dark > 500
     }
 
+    private fun epubPicture(): Boolean {
+        var url: String? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { url = epubView().picture()?.asPageImage() }
+        return url?.startsWith("data:image/jpeg;base64,") == true
+    }
+
     private fun shell(command: String) =
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use { result ->
             ParcelFileDescriptor.AutoCloseInputStream(result).readBytes()
@@ -197,6 +214,73 @@ class OnDeviceTest {
         val picture = book.render(0, 400, 560)!!
         assertEquals(Color.RED, picture.getPixel(200, 200))
         assertEquals(Color.WHITE, picture.getPixel(20, 20))
+        assertEquals("Down by the bulrushes, on page 3, lay Brenda the duck.", book.text(2).trim())
+        val both = picture(book, listOf(1, 2))!!
+        assertTrue(maxOf(both.width, both.height) in 1000..1030)
+        assertTrue(both.asPageImage()!!.startsWith("data:image/jpeg;base64,/9j/"))
+    }
+
+    @Test fun theRecordedPageTurnLoads() {
+        val sound = PageSound(app)
+        val loaded = PageSound::class.java.getDeclaredField("loaded").apply { isAccessible = true }
+        compose.waitUntil(WAIT) { loaded.getBoolean(sound) }
+        repeat(4) { sound.play() }
+        sound.release()
+        sound.play() // Too late to be heard, and harmless.
+    }
+
+    private fun inFront(): android.app.Activity? {
+        var top: android.app.Activity? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            top = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()
+        }
+        return top
+    }
+
+    private fun sheetFolder() = File(app.filesDir, "copilot")
+
+    /** The page tips up from its far edge: left edge fixed going on, right edge fixed going back. */
+    private fun checkTilt() {
+        // A slow test phone can miss the whole of a half-second tilt.
+        shell("settings put global animator_duration_scale 10")
+        Thread.sleep(1_000)
+        try {
+            watchTilt()
+        } finally {
+            shell("settings put global animator_duration_scale 1")
+        }
+    }
+
+    private fun watchTilt() {
+        for (by in listOf(1, -1)) {
+            val angles = mutableListOf<Float>()
+            var nearer = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { epubView().turn(by) }
+            repeat(120) {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    val page = epubView()
+                    angles += page.rotationY
+                    if (page.rotationY != 0f) {
+                        assertEquals(if (by > 0) 0f else page.width.toFloat(), page.pivotX, 1f)
+                        val x = if (by > 0) page.width.toFloat() else 0f
+                        val edge = floatArrayOf(x, 0f, x, page.height.toFloat()).also(page.matrix::mapPoints)
+                        nearer = nearer || edge[3] - edge[1] > page.height
+                    }
+                }
+                Thread.sleep(50)
+            }
+            Log.i("OnDeviceTest", "Tilt $by from ${angles.min()} to ${angles.max()}")
+            assertTrue("Tilt $by: ${angles.min()}..${angles.max()}", if (by > 0) angles.min() < -3 && angles.max() <= 0 else angles.max() > 3 && angles.min() >= 0)
+            assertTrue("The moving edge should come nearer", nearer)
+            assertEquals(0f, angles.last(), 0f)
+        }
+    }
+
+    private fun epubView(): EpubPageView {
+        val reader = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first()
+        fun search(view: View): EpubPageView? = view as? EpubPageView
+            ?: (view as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { search(g.getChildAt(it)) } }
+        return search(reader.window.decorView)!!
     }
 
     @Test fun signsInPicksALookAndReadsOffline() {
@@ -230,6 +314,9 @@ class OnDeviceTest {
                     assertFalse("${file.name} contains $secret", secret in text)
                 }
             }
+            CopilotSheets(app, me.id).save(
+                CopilotFile("sheet-1", pdfBook.id, "flashcards", "Flashcards", "Brenda flashcards", "Brenda flashcards.pdf"), pdf,
+            )
             app.session.start().join()
             assertTrue(app.session.state.value is SessionState.SignedIn)
         }
@@ -246,8 +333,33 @@ class OnDeviceTest {
             waitFor("Page 1 of 5")
             compose.onNodeWithText("Page 1 of 5").assertExists()
             compose.onAllNodesWithText("Algebra Test Book").onFirst().assertExists()
-            compose.onNodeWithContentDescription("Page 1", substring = true).performTouchInput { swipeLeft() }
+            waitFor(hasContentDescription("Page 1"))
+            compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
             waitFor("Page 2 of 5")
+
+            // Copilot opens over the book, says it is offline, and still shows a sheet downloaded before.
+            showBars()
+            compose.onNodeWithContentDescription("Ask Copilot").performClick()
+            waitFor("Copilot needs an internet connection. Your downloaded sheets are still here.")
+            tap("Open")
+            waitFor(hasContentDescription("Page 1 of 5"))
+            for (action in listOf("Save", "Share", "Print")) compose.onNodeWithContentDescription(action).assertExists()
+            val lent = FileProvider.getUriForFile(app, "${app.packageName}.sheets", CopilotSheets(app, me.id).file("sheet-1"), "Brenda flashcards.pdf")
+            app.contentResolver.query(lent, null, null, null, null)!!.use {
+                it.moveToFirst()
+                assertEquals("Brenda flashcards.pdf", it.getString(it.getColumnIndexOrThrow("_display_name")))
+            }
+            assertArrayEquals(pdf, app.contentResolver.openInputStream(lent)!!.use { it.readBytes() })
+            val vaultFile = File(app.filesDir, OfflineVault.DIRECTORY).walk().first { it.isFile }
+            assertThrows(IllegalArgumentException::class.java) { FileProvider.getUriForFile(app, "${app.packageName}.sheets", vaultFile) }
+            shell("screencap -p /sdcard/sheet.png")
+            compose.onNodeWithContentDescription("Close").performClick()
+            compose.waitUntil(WAIT) { inFront() is ReaderActivity }
+            Thread.sleep(1_000)
+            waitFor(hasContentDescription("Close Copilot"))
+            shell("input keyevent 4")
+            waitFor("Page 2 of 5")
+            showBars()
             compose.onNodeWithContentDescription("Back").performClick()
 
             waitFor("Remove")
@@ -261,6 +373,8 @@ class OnDeviceTest {
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_PAGE_DOWN)
             assertEquals("A long chapter should be many pages", 0, swiped.first)
             waitForTurn(epubBook, from = swiped)
+            checkTilt()
+            assertTrue("A picture of the page can be taken", epubPicture())
             showBars()
             compose.onNodeWithContentDescription("Back").performClick()
 
@@ -277,7 +391,7 @@ class OnDeviceTest {
             waitFor("Sign in with Microsoft")
             compose.waitUntil(WAIT) {
                 app.databaseList().none { it.startsWith("ghl_") } &&
-                    File(app.filesDir, OfflineVault.DIRECTORY).walk().none { it.extension == "ghl" }
+                    File(app.filesDir, OfflineVault.DIRECTORY).walk().none { it.extension == "ghl" } && !sheetFolder().exists()
             }
         }
     }
