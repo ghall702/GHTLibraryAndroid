@@ -21,6 +21,7 @@ import com.georgehalltuition.library.security.SecureStore
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
 
 sealed interface SessionState {
     data object Loading : SessionState
@@ -47,7 +49,7 @@ class SessionManager(
     private val clearCovers: () -> Unit,
     private val onUnsentEvents: () -> Unit,
 ) {
-    private val http = HttpClients.api()
+    private val http: OkHttpClient = HttpClients.api()
     private val oauth = OAuthClient(http, BuildConfig.API_BASE, BuildConfig.OAUTH_CLIENT_ID)
     private val tokens = TokenManager(store, oauth)
     private val api = LibraryApi(http, BuildConfig.API_BASE, tokens)
@@ -65,7 +67,7 @@ class SessionManager(
         api.onFatal = { error -> scope.launch { onFatal(error) } }
     }
 
-    fun start() = scope.launch {
+    fun start(): Job = scope.launch {
         transition.withLock {
             if (!tokens.hasSession()) {
                 // No owner means a sign-out: finish it, in case it was interrupted.
@@ -114,7 +116,7 @@ class SessionManager(
     val isClientConfigured get() = !BuildConfig.OAUTH_CLIENT_ID.startsWith("REPLACE_")
 
     /** Prepares one sign-in attempt and hands its address to [open], which shows a browser tab. */
-    fun beginSignIn(open: (Uri) -> Unit) = scope.launch {
+    fun beginSignIn(open: (Uri) -> Unit): Job = scope.launch {
         if (_state.value !is SessionState.SignedOut) return@launch
         _state.value = SessionState.SignedOut(busy = true)
         val notice = try {
@@ -139,7 +141,7 @@ class SessionManager(
         _state.value = SessionState.SignedOut("You need a web browser on this device to sign in.")
     }
 
-    fun finishSignIn(callback: Uri) = scope.launch {
+    fun finishSignIn(callback: Uri): Job = scope.launch {
         transition.withLock {
             if (_state.value is SessionState.SignedIn) return@withLock
             val saved = store.getText(SecureStore.SIGN_IN)?.split('\n')
@@ -194,17 +196,20 @@ class SessionManager(
     // Sign out
 
     /** Signs out and deletes everything this person had on the device. */
-    fun signOut() = scope.launch {
+    fun signOut(): Job = scope.launch {
         // Give reading that hasn't been sent yet a last chance to go.
         library?.let { withTimeoutOrNull(4_000) { it.tracker.flush() } }
         transition.withLock { leave(SessionState.SignedOut(), deleteData = true) }
     }
 
-    private suspend fun onFatal(error: LibraryException) = transition.withLock {
+    private suspend fun onFatal(error: LibraryException): Unit = transition.withLock {
         when {
             error is ApiException && error.isAccountDisabled ->
                 leave(SessionState.SignedOut(error.userMessage()), deleteData = true)
-            error is ApiException && error.isAppReadingNotAllowed -> library?.readingNotAllowed()
+            error is ApiException && error.isAppReadingNotAllowed -> {
+                library?.readingNotAllowed()
+                Unit
+            }
             // Saved books stay encrypted for this person's next sign-in; anyone else's sign-in deletes them.
             error is AppNotApprovedException ->
                 leave(SessionState.Blocked(error.userMessage()), deleteData = false)

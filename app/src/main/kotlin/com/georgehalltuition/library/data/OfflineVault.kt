@@ -246,7 +246,8 @@ class OfflineVault(
     companion object {
         const val DIRECTORY = "ghl_vault"
         private const val LATEST_SEEN = "latest_seen"
-        private const val RENEW_EVERY = 6 * 3600_000L
+        /** Asking for a file also counts as opening the book, so not too often. */
+        private const val RENEW_EVERY = 12 * 3600_000L
 
         fun wipe(dir: File) {
             dir.deleteRecursively()
