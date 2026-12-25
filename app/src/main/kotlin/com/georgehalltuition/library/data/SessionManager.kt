@@ -113,8 +113,6 @@ class SessionManager(
 
     // Sign in
 
-    val isClientConfigured get() = !BuildConfig.OAUTH_CLIENT_ID.startsWith("REPLACE_")
-
     /** Prepares one sign-in attempt and hands its address to [open], which shows a browser tab. */
     fun beginSignIn(open: (Uri) -> Unit): Job = scope.launch {
         if (_state.value !is SessionState.SignedOut) return@launch

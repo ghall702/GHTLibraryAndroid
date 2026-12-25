@@ -71,15 +71,9 @@ Then sign in with your George Hall Tuition Microsoft 365 account and tap **Conne
 <details>
 <summary><b>For developers</b></summary>
 
-### Before sign-in works
+### Sign-in
 
-The app needs its **own** OAuth client. Don't reuse the Mac app's.
-
-1. Register a public client: PKCE S256, no secret, redirect URI `ghlibrary://oauth/callback`.
-2. Add its client ID to the library server's approved app list.
-3. Give the ID to the build as `GHL_OAUTH_CLIENT_ID`: in `~/.gradle/gradle.properties`, with `-P`, or as an environment variable.
-
-Without it the app builds and runs, but its sign-in button is disabled.
+The app is registered with the library's sign-in server as its own public OAuth client, `a9851d3c-6ed2-49fc-9872-1cd576875c17` (PKCE S256, no secret, redirect `ghlibrary://oauth/callback`), set in `app/build.gradle.kts`. Open registration is closed, so don't register another, and don't use the Mac app's.
 
 ### Publishing (what the Install button downloads)
 
@@ -87,15 +81,12 @@ Every push to `main` is tested. It also publishes a signed release once these ar
 
 | Kind | Name | Value |
 | --- | --- | --- |
-| Variable | `GHL_OAUTH_CLIENT_ID` | The Android client ID |
-| Secret | `GHL_KEYSTORE_BASE64` | `base64 -w0 release.jks` |
-| Secret | `GHL_KEYSTORE_PASSWORD`, `GHL_KEY_ALIAS`, `GHL_KEY_PASSWORD` | From the command below |
+| Secret | `GHL_KEYSTORE_BASE64` | `base64 -w0 GeorgeHallLibrary.jks` |
+| Secret | `GHL_KEYSTORE_PASSWORD`, `GHL_KEY_ALIAS`, `GHL_KEY_PASSWORD` | From George's saved copy |
 
-```
-keytool -genkeypair -v -keystore release.jks -alias ghl -keyalg RSA -keysize 4096 -validity 10000
-```
+To sign on your own machine instead, put the same values in `keystore.properties`, with `GHL_KEYSTORE_FILE` as the path.
 
-**Back up `release.jks` and its password.** Android only installs an update signed with the same key. Never commit it.
+**Keep the signing key and its password backed up.** Android only installs an update signed with the same key. Never commit it.
 
 ### Build and test
 

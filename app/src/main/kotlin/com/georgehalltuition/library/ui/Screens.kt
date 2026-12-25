@@ -81,14 +81,14 @@ import java.time.LocalTime
 // Every screen here is a plain function of its data, so it can be drawn and tested without a server.
 
 @Composable
-fun SignInScreen(notice: String?, busy: Boolean, configured: Boolean, onSignIn: () -> Unit) {
+fun SignInScreen(notice: String?, busy: Boolean, onSignIn: () -> Unit) {
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState()).padding(32.dp),
         Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(112.dp).clip(RoundedCornerShape(28.dp)).background(Navy), Alignment.Center) {
-            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(150.dp))
+            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(168.dp))
         }
         Text(
             "George Hall Library", Modifier.padding(top = 12.dp),
@@ -99,12 +99,10 @@ fun SignInScreen(notice: String?, busy: Boolean, configured: Boolean, onSignIn: 
             Modifier.widthIn(max = 380.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        val message = notice
-            ?: "This copy of the app hasn’t been set up to connect to the library yet.".takeIf { !configured }
-        message?.let { Banner(Icons.Outlined.ErrorOutline, it, Modifier.widthIn(max = 420.dp).padding(top = 8.dp)) }
+        notice?.let { Banner(Icons.Outlined.ErrorOutline, it, Modifier.widthIn(max = 420.dp).padding(top = 8.dp)) }
         Button(
             onSignIn, Modifier.padding(top = 16.dp).widthIn(min = 260.dp),
-            enabled = !busy && configured, contentPadding = PaddingValues(24.dp, 14.dp),
+            enabled = !busy, contentPadding = PaddingValues(24.dp, 14.dp),
         ) {
             if (busy) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
             Text(if (busy) "Signing in…" else "Sign in with Microsoft")

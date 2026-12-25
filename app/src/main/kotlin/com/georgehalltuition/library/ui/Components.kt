@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -65,7 +66,7 @@ private val coverTones = listOf(
 fun BookCover(book: Book, modifier: Modifier = Modifier) {
     var loaded by remember(book.coverThumbUrl) { mutableStateOf(false) }
     val tone = coverTones[Math.floorMod(book.id.hashCode(), coverTones.size)]
-    Box(
+    BoxWithConstraints(
         modifier.aspectRatio(.72f).shadow(3.dp, RoundedCornerShape(6.dp)).clip(RoundedCornerShape(6.dp))
             .background(tone).semantics { contentDescription = "Cover of ${book.title}" },
     ) {
@@ -75,7 +76,10 @@ fun BookCover(book: Book, modifier: Modifier = Modifier) {
                     Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .28f), Color.Transparent)),
                 ),
             )
-            Column(
+            // Too small to read: leave the cloth plain, with just the gold line.
+            if (maxWidth < 90.dp) {
+                Box(Modifier.align(Alignment.Center).size(18.dp, 2.dp).background(Gold))
+            } else Column(
                 Modifier.fillMaxSize().padding(14.dp, 14.dp, 8.dp, 12.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -106,7 +110,7 @@ fun BookTile(book: Book, saved: Boolean, onClick: () -> Unit, modifier: Modifier
     Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(4.dp)) {
         Box {
             BookCover(book, Modifier.fillMaxWidth())
-            if (saved) SavedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
+            if (saved) SavedBadge(Modifier.align(Alignment.BottomEnd).padding(6.dp))
         }
         Text(
             book.title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall,

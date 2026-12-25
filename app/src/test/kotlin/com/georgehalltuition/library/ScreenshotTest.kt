@@ -135,7 +135,7 @@ class ScreenshotTest {
         LibraryScreen(books, shelves, "", null, saved, false, null, {}, {}, {})
     }
 
-    @Test fun signIn() = shoot("sign-in", "Sign in with Microsoft") { SignInScreen(null, false, true) {} }
+    @Test fun signIn() = shoot("sign-in", "Sign in with Microsoft") { SignInScreen(null, false) {} }
     @Test fun home() = shoot("home", "Good morning, Sam") { Home() }
     @Test fun homeDark() = shoot("home-dark", "Good morning, Sam", dark = true) { Home() }
     @Test fun library() = shoot("library", "Exam practice") { Library() }

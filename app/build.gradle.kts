@@ -8,12 +8,8 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// The Android app's own client ID, supplied by George. Public, not a secret.
-// Set GHL_OAUTH_CLIENT_ID in gradle.properties, on the command line (-P), or in the environment.
-val oauthClientId: String = providers.gradleProperty("GHL_OAUTH_CLIENT_ID")
-    .orElse(providers.environmentVariable("GHL_OAUTH_CLIENT_ID"))
-    .orNull?.takeIf { it.isNotBlank() } ?: "REPLACE_WITH_ANDROID_CLIENT_ID"
-require(oauthClientId.matches(Regex("[A-Za-z0-9._-]+"))) { "GHL_OAUTH_CLIENT_ID has unexpected characters" }
+// The Android app's own approved client. Public, not a secret: the app uses PKCE.
+val oauthClientId = "a9851d3c-6ed2-49fc-9872-1cd576875c17"
 
 // Release signing comes from keystore.properties (never committed) or the environment.
 val signing = Properties().apply {
@@ -32,6 +28,8 @@ android {
         targetSdk = 35
         versionCode = providers.environmentVariable("GHL_VERSION_CODE").orNull?.toInt() ?: 1
         versionName = "1.0.$versionCode"
+        // Phones and tablets, plus Chromebooks.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         buildConfigField("String", "OAUTH_CLIENT_ID", "\"$oauthClientId\"")
         buildConfigField("String", "API_BASE", "\"https://library.georgehalltuition.com/api/app/v1\"")
     }

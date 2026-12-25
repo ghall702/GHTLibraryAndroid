@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
                     val online by libraryApp.online.collectAsStateWithLifecycle()
                     when (val s = state) {
                         SessionState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                        is SessionState.SignedOut -> SignInScreen(s.notice, s.busy, session.isClientConfigured, ::signIn)
+                        is SessionState.SignedOut -> SignInScreen(s.notice, s.busy, ::signIn)
                         is SessionState.Blocked -> BlockedScreen(s.message, session::dismissBlocked)
                         is SessionState.SignedIn -> key(s.library) {
                             LibraryNavigation(s.library, online) { session.signOut() }
