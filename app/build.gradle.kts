@@ -25,6 +25,7 @@ android {
     defaultConfig {
         applicationId = "com.georgehalltuition.library"
         minSdk = 26
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
         versionCode = providers.environmentVariable("GHL_VERSION_CODE").orNull?.toInt() ?: 1
         versionName = "1.0.$versionCode"
@@ -111,4 +112,9 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.test.junit4)
     debugImplementation(libs.compose.test.manifest)
+
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.test.junit4)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
 }

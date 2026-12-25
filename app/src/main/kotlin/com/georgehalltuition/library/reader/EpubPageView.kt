@@ -12,6 +12,8 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -41,6 +43,8 @@ class EpubPageView(
     /** (chapter, fraction through the chapter), after every page turn. */
     var onPosition: (Int, Float) -> Unit = { _, _ -> }
     var onTapMiddle: () -> Unit = {}
+    /** Android has stopped the process that draws this view, which can no longer be used. */
+    var onGone: () -> Unit = {}
 
     private var chapter = startChapter.coerceIn(book.spine.indices)
     private var fraction = startFraction
@@ -61,6 +65,8 @@ class EpubPageView(
     private var moved = false
 
     init {
+        // Otherwise it counts as WRAP_CONTENT, which makes 100vh zero, and a chapter never splits into pages.
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         settings.apply {
             javaScriptEnabled = false
             allowFileAccess = false
@@ -91,7 +97,7 @@ class EpubPageView(
     override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? = null
 
     // Arrow and page keys belong to the reader, not to the web page.
-    override fun onKeyDown(keyCode: Int, event: KeyEvent) = false
+    override fun dispatchKeyEvent(event: KeyEvent) = false
 
     fun setStyle(value: EpubStyle) {
         if (value == style) return
@@ -112,7 +118,7 @@ class EpubPageView(
         fraction = at
         ready = false
         generation++
-        alpha = 0f
+        alpha = HIDDEN
         translationX = 0f
         loadUrl(url(book.spine[index]))
     }
@@ -146,7 +152,8 @@ class EpubPageView(
     }
 
     fun turn(by: Int) {
-        if (!ready || animator?.isRunning == true) return
+        if (!ready) return
+        animator?.end() // A quick second turn counts too.
         measure()
         val target = page + by
         when {
@@ -254,6 +261,9 @@ class EpubPageView(
     }
 
     fun release() {
+        generation++ // Nothing still waiting may touch this view now.
+        ready = true
+        onPosition = { _, _ -> }
         animator?.cancel()
         velocity?.recycle()
         velocity = null
@@ -300,8 +310,16 @@ class EpubPageView(
             return true
         }
 
+        // Without this, Android closes the whole app.
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onGone()
+            return true
+        }
+
         override fun onPageFinished(view: WebView, url: String) {
             val current = generation
+            // In case the callback below never comes.
+            postDelayed({ if (current == generation && !ready) laidOut() }, 1_500)
             postVisualStateCallback(current, object : VisualStateCallback() {
                 override fun onComplete(requestId: Long) {
                     // One more frame lets the scroll range catch up with the new layout.
@@ -312,6 +330,8 @@ class EpubPageView(
     }
 
     companion object {
+        /** Not quite zero: a view that is fully transparent isn't drawn, so never reports being ready. */
+        private const val HIDDEN = .01f
         private const val HOST = "book.invalid"
         private val HEADERS = mapOf(
             "Cache-Control" to "no-store",

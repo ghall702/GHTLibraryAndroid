@@ -40,7 +40,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -102,8 +105,13 @@ fun ReaderScreen(model: ReaderViewModel, library: UserLibrary?, retry: () -> Uni
 
     SystemBars(visible = bars, darkContent = !look.dark)
     // The bar leaves by itself once reading is under way.
-    LaunchedEffect(state) {
-        if (state is ReaderState.Pdf || state is ReaderState.Epub) {
+    SideEffect {
+        model.barsShown = bars
+        model.typing = sending
+    }
+    val showing = (state is ReaderState.Pdf || state is ReaderState.Epub) && page.second > 0
+    LaunchedEffect(showing) {
+        if (showing) {
             delay(3500)
             bars = false
         }
@@ -161,21 +169,29 @@ private fun EpubReader(state: ReaderState.Epub, model: ReaderViewModel, style: E
         val v = view ?: return@LaunchedEffect
         model.turns.collect { v.turn(if (it == Turn.NEXT) 1 else -1) }
     }
-    AndroidView(
-        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 22.dp, vertical = 20.dp),
-        factory = { context ->
-            EpubPageView(context, state.content, state.chapter, state.fraction, style).also {
-                it.onPosition = { chapter, fraction -> model.epubPosition(state.content, chapter, fraction) }
-                view = it
-            }
-        },
-        update = {
-            it.onTapMiddle = onTapMiddle
-            it.setStyle(style)
-        },
-        onRelease = { it.release() },
-    )
+    var place by remember { mutableStateOf(state.chapter to state.fraction) }
+    var attempt by remember { mutableIntStateOf(0) }
+    key(attempt) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 22.dp, vertical = 20.dp),
+            factory = { context ->
+                EpubPageView(context, state.content, place.first, place.second, style).also {
+                    it.onPosition = { chapter, fraction ->
+                        place = chapter to fraction
+                        model.epubPosition(state.content, chapter, fraction)
+                    }
+                    it.onGone = { attempt++ }
+                    view = it
+                }
+            },
+            update = {
+                it.onTapMiddle = onTapMiddle
+                it.setStyle(style)
+            },
+            onRelease = { it.release() },
+        )
+    }
 }
 
 private fun contrast(a: Color, b: Color): Float =

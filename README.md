@@ -118,6 +118,7 @@ To sign on your own machine instead, put the same values in `keystore.properties
 
 ```
 ./gradlew :core:test :app:testDebugUnitTest      # all tests
+./gradlew :app:connectedDebugAndroidTest         # the whole app on a device; turn its internet off first
 ./gradlew :app:installDebug                      # onto a connected device
 ./gradlew :app:testDebugUnitTest -Pscreenshots   # redraw docs/screenshots
 ```

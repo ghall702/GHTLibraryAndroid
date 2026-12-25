@@ -138,6 +138,7 @@ private fun colors(
         primary = c(primary), onPrimary = c(onPrimary), primaryContainer = c(soft), onPrimaryContainer = c(onSoft),
         secondary = c(accent), onSecondary = c(onAccent), secondaryContainer = c(soft), onSecondaryContainer = c(onSoft),
         tertiary = c(accent), onTertiary = c(onAccent),
+        inverseSurface = on, inverseOnSurface = p, inversePrimary = p,
         background = p, onBackground = on, surface = p, onSurface = on, surfaceVariant = r, onSurfaceVariant = m,
         surfaceContainerLowest = r, surfaceContainerLow = r, surfaceContainer = r, surfaceContainerHigh = r,
         surfaceContainerHighest = r, surfaceTint = r, outline = m, outlineVariant = c(line),

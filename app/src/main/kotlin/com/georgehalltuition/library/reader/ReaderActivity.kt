@@ -1,5 +1,6 @@
 package com.georgehalltuition.library.reader
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -61,6 +62,10 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
     private var session: ReadingTracker.Session? = null
     private var started = false
+
+    /** Kept up to date by the screen, to decide what the keyboard does. */
+    var barsShown = true
+    var typing = false
 
     fun open(idOrSlug: String) {
         if (started) return
@@ -182,15 +187,25 @@ class ReaderActivity : ComponentActivity() {
     }
 
     /** Keyboards, clickers and smartboard pens. */
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        val turn = when (keyCode) {
+    /** Before the views see them, which would move the focus instead. */
+    @SuppressLint("RestrictedApi") // Activity's own method is public; only androidx's copy is marked.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val pageKey = event.keyCode == KeyEvent.KEYCODE_PAGE_DOWN || event.keyCode == KeyEvent.KEYCODE_PAGE_UP
+        val turn = when (event.keyCode) {
             KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_SPACE -> Turn.NEXT
             KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_DPAD_LEFT -> Turn.PREVIOUS
-            else -> return super.onKeyDown(keyCode, event)
+            else -> null
         }
-        model.turns.tryEmit(turn)
+        // While the bars show, arrows and space work their buttons.
+        if (turn == null || model.typing || (model.barsShown && !pageKey)) return super.dispatchKeyEvent(event)
+        // After a touch, Android keeps the first press for itself and passes on only its release.
+        val pressed = event.action == KeyEvent.ACTION_DOWN
+        if (pressed || heldKey != event.keyCode) model.turns.tryEmit(turn)
+        heldKey = if (pressed) event.keyCode else 0
         return true
     }
+
+    private var heldKey = 0
 
     companion object {
         private const val BOOK = "book"
