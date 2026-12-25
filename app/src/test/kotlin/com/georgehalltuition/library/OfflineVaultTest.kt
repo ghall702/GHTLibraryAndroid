@@ -201,7 +201,8 @@ class OfflineVaultTest {
         withTimeout(10_000) { while (db.dao().events(100).size < 6) delay(20) }
         online = true
         assertTrue(tracker.flush())
-        val events = sent.single().events
+        // The tracker may already have started sending by itself, so allow more than one batch.
+        val events = synchronized(sent) { sent.flatMap { it.events } }
         assertEquals(listOf("open", "page", "hidden", "visible", "page", "close"), events.map { it.kind })
         assertEquals(listOf(1, 2, 2, 2, 3, 3), events.map { it.page })
         assertTrue(events.all { it.at.matches(Regex(".*[+-]\\d\\d:\\d\\d")) })
