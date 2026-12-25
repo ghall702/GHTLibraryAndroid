@@ -1,0 +1,74 @@
+package com.georgehalltuition.library
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.georgehalltuition.library.data.SessionState
+import com.georgehalltuition.library.ui.BlockedScreen
+import com.georgehalltuition.library.ui.LibraryNavigation
+import com.georgehalltuition.library.ui.LibraryTheme
+import com.georgehalltuition.library.ui.SignInScreen
+
+class MainActivity : ComponentActivity() {
+    private val session get() = libraryApp.session
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (savedInstanceState == null) handleCallback(intent)
+        setContent {
+            LibraryTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    val state by session.state.collectAsStateWithLifecycle()
+                    val online by libraryApp.online.collectAsStateWithLifecycle()
+                    when (val s = state) {
+                        SessionState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                        is SessionState.SignedOut -> SignInScreen(s.notice, s.busy, session.isClientConfigured, ::signIn)
+                        is SessionState.Blocked -> BlockedScreen(s.message, session::dismissBlocked)
+                        is SessionState.SignedIn -> key(s.library) {
+                            LibraryNavigation(s.library, online) { session.signOut() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleCallback(intent)
+    }
+
+    private fun signIn() {
+        session.beginSignIn { uri ->
+            runOnUiThread {
+                try {
+                    CustomTabsIntent.Builder().setShareState(CustomTabsIntent.SHARE_STATE_OFF).build()
+                        .launchUrl(this, uri)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    session.noBrowser()
+                }
+            }
+        }
+    }
+
+    private fun handleCallback(intent: Intent?) {
+        val uri = intent?.data ?: return
+        // Reopening from the recents screen replays the last intent; that isn't a new sign-in.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (uri.scheme == "ghlibrary" && uri.host == "oauth" && uri.path == "/callback") session.finishSignIn(uri)
+        intent.data = null
+    }
+}

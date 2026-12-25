@@ -1,0 +1,324 @@
+package com.georgehalltuition.library.reader
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.net.Uri
+import android.view.ActionMode
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import com.georgehalltuition.library.core.EpubBook
+import java.io.ByteArrayInputStream
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+data class EpubStyle(val dark: Boolean, val double: Boolean, val textZoom: Int)
+
+/**
+ * Shows an EPUB a page at a time. Chapters are laid out in CSS columns and turned by scrolling
+ * natively, so JavaScript stays off. Every request is answered from memory; nothing reaches
+ * the network or the disk.
+ */
+@SuppressLint("ViewConstructor", "ClickableViewAccessibility")
+class EpubPageView(
+    context: Context,
+    private val book: EpubBook,
+    startChapter: Int,
+    startFraction: Float,
+    private var style: EpubStyle,
+) : WebView(context) {
+    /** (chapter, fraction through the chapter), after every page turn. */
+    var onPosition: (Int, Float) -> Unit = { _, _ -> }
+    var onTapMiddle: () -> Unit = {}
+
+    private var chapter = startChapter.coerceIn(book.spine.indices)
+    private var fraction = startFraction
+    private var page = 0
+    private var pages = 1
+    private var ready = false
+    /** Bumped on every load, so a slow layout can't act on a newer chapter. */
+    private var generation = 0L
+
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val flingSpeed = ViewConfiguration.get(context).scaledMinimumFlingVelocity * 4
+    private var animator: ValueAnimator? = null
+    private var velocity: VelocityTracker? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var startScroll = 0
+    private var dragging = false
+    private var moved = false
+
+    init {
+        settings.apply {
+            javaScriptEnabled = false
+            allowFileAccess = false
+            allowContentAccess = false
+            domStorageEnabled = false
+            setGeolocationEnabled(false)
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            useWideViewPort = true
+            setSupportZoom(false)
+            builtInZoomControls = false
+            setSupportMultipleWindows(false)
+            mediaPlaybackRequiresUserGesture = true
+            textZoom = style.textZoom
+        }
+        isHorizontalScrollBarEnabled = false
+        isVerticalScrollBarEnabled = false
+        overScrollMode = OVER_SCROLL_NEVER
+        isLongClickable = false
+        isHapticFeedbackEnabled = false
+        setOnLongClickListener { true }
+        setDownloadListener { _, _, _, _, _ -> }
+        setBackgroundColor(if (style.dark) DARK_PAPER else LIGHT_PAPER)
+        webViewClient = Client()
+    }
+
+    // No selection menu, so no copy, share or "process text".
+    override fun startActionMode(callback: ActionMode.Callback?): ActionMode? = null
+    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? = null
+
+    // Arrow and page keys belong to the reader, not to the web page.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent) = false
+
+    fun setStyle(value: EpubStyle) {
+        if (value == style) return
+        style = value
+        settings.textZoom = value.textZoom
+        setBackgroundColor(if (value.dark) DARK_PAPER else LIGHT_PAPER)
+        if (width > 0) load(chapter, fraction)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        if (w > 0 && h > 0 && (w != ow || h != oh)) load(chapter, fraction)
+    }
+
+    private fun load(index: Int, at: Float) {
+        animator?.cancel()
+        chapter = index
+        fraction = at
+        ready = false
+        generation++
+        alpha = 0f
+        translationX = 0f
+        loadUrl(url(book.spine[index]))
+    }
+
+    private fun url(path: String) =
+        Uri.Builder().scheme("https").authority(HOST).path(path).build().toString()
+
+    private fun measure() {
+        val extent = computeHorizontalScrollRange()
+        pages = ceil((extent - width * .1f) / width).toInt().coerceAtLeast(1)
+    }
+
+    /** Pages are a fraction of a pixel off the view's width; spreading the error stops drift. */
+    private fun scrollFor(index: Int): Int {
+        if (style.double) return index * width
+        return (computeHorizontalScrollRange().toFloat() / pages * index).roundToInt()
+    }
+
+    private fun laidOut() {
+        measure()
+        page = (fraction * pages + .001f).toInt().coerceIn(0, pages - 1)
+        scrollTo(scrollFor(page), 0)
+        ready = true
+        animate().alpha(1f).setDuration(120).start()
+        report()
+    }
+
+    private fun report() {
+        fraction = page.toFloat() / pages
+        onPosition(chapter, fraction)
+    }
+
+    fun turn(by: Int) {
+        if (!ready || animator?.isRunning == true) return
+        measure()
+        val target = page + by
+        when {
+            target in 0 until pages -> animateTo(target)
+            target < 0 && chapter > 0 -> load(chapter - 1, 1f)
+            target >= pages && chapter < book.spine.lastIndex -> load(chapter + 1, 0f)
+            else -> animateTo(page)
+        }
+    }
+
+    private fun animateTo(target: Int) {
+        val changed = target != page
+        page = target
+        translationX = 0f
+        animator = ValueAnimator.ofInt(scrollX, scrollFor(target)).apply {
+            duration = 230
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { scrollTo(it.animatedValue as Int, 0) }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled && ready) scrollTo(scrollFor(page), 0)
+                }
+            })
+            start()
+        }
+        if (changed) report()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!ready) return true
+        velocity?.addMovement(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                animator?.end()
+                velocity?.recycle()
+                velocity = VelocityTracker.obtain().apply { addMovement(event) }
+                downX = event.x
+                downY = event.y
+                startScroll = scrollX
+                dragging = false
+                moved = false
+                super.onTouchEvent(event)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.x - downX
+                val dy = event.y - downY
+                if (!moved && maxOf(abs(dx), abs(dy)) > slop) {
+                    moved = true
+                    dragging = abs(dx) > abs(dy)
+                    cancelPageTouch(event)
+                }
+                if (dragging) drag(dx)
+            }
+            MotionEvent.ACTION_UP -> when {
+                dragging -> settle(event.x - downX)
+                !moved -> {
+                    val onLink = hitTestResult.type == HitTestResult.SRC_ANCHOR_TYPE ||
+                        hitTestResult.type == HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                    super.onTouchEvent(event)
+                    if (!onLink) tapped(event.x)
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                cancelPageTouch(event)
+                if (dragging) animateTo(page)
+            }
+        }
+        return true
+    }
+
+    private fun cancelPageTouch(event: MotionEvent) {
+        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+        super.onTouchEvent(cancel)
+        cancel.recycle()
+    }
+
+    /** The page follows the finger. At a chapter's end the whole page gives a little instead. */
+    private fun drag(dx: Float) {
+        val wanted = startScroll - dx
+        val last = scrollFor(pages - 1)
+        val scroll = wanted.coerceIn(0f, last.toFloat())
+        scrollTo(scroll.roundToInt(), 0)
+        translationX = (scroll - wanted) * .3f
+    }
+
+    private fun settle(dx: Float) {
+        velocity?.computeCurrentVelocity(1000)
+        val speed = velocity?.xVelocity ?: 0f
+        val go = when {
+            speed < -flingSpeed && dx < 0 -> 1
+            speed > flingSpeed && dx > 0 -> -1
+            dx < -width * .28f -> 1
+            dx > width * .28f -> -1
+            else -> 0
+        }
+        if (go == 0) animateTo(page) else turn(go)
+    }
+
+    private fun tapped(x: Float) = when {
+        x < width * EDGE -> turn(-1)
+        x > width * (1 - EDGE) -> turn(1)
+        else -> onTapMiddle()
+    }
+
+    fun release() {
+        animator?.cancel()
+        velocity?.recycle()
+        velocity = null
+        stopLoading()
+        clearCache(true)
+        destroy()
+    }
+
+    private fun css(): String {
+        val ink = if (style.dark) "#e4dfd3" else "#1f1c17"
+        val link = if (style.dark) "#9ec1ff" else "#1f549e"
+        val columns = if (style.double) "column-width:calc(50vw - 28px)!important;column-gap:56px!important;"
+        else "column-width:100vw!important;column-gap:0!important;"
+        return """
+            html{height:100vh!important;margin:0!important;padding:0!important}
+            body{height:100vh!important;width:auto!important;max-width:none!important;margin:0!important;
+              padding:0!important;box-sizing:border-box!important;position:static!important;
+              $columns column-fill:auto!important;line-height:1.55;overflow-wrap:break-word}
+            html,body{color:$ink!important;background:transparent!important}
+            *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
+            ${if (style.dark) "body *{color:$ink!important;background-color:transparent!important}" else ""}
+            a,a *{color:$link!important}
+            img,svg,video{max-width:100%!important;max-height:96vh!important;object-fit:contain;break-inside:avoid}
+            pre{white-space:pre-wrap}table{max-width:100%}
+        """.trimIndent()
+    }
+
+    private inner class Client : WebViewClient() {
+        // Runs on a background thread.
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+            val path = request.url.takeIf { it.host == HOST }?.path?.trimStart('/')
+            val type = path?.let { book.mimeType(it) }.orEmpty()
+            val isPage = type == "application/xhtml+xml" || type == "text/html"
+            val body = path?.let { if (isPage) book.chapterHtml(it, css()) else book.bytes(it) }
+                ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", HEADERS, ByteArrayInputStream(ByteArray(0)))
+            val charset = if (isPage) "utf-8" else null
+            return WebResourceResponse(type, charset, 200, "OK", HEADERS, ByteArrayInputStream(body))
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            // Links inside the book change chapter. Anything else goes nowhere.
+            val path = request.url.takeIf { it.host == HOST }?.path?.trimStart('/')
+            path?.let(book::spineIndex)?.let { load(it, 0f) }
+            return true
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            val current = generation
+            postVisualStateCallback(current, object : VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    // One more frame lets the scroll range catch up with the new layout.
+                    postOnAnimation { if (requestId == generation && !ready) laidOut() }
+                }
+            })
+        }
+    }
+
+    companion object {
+        private const val HOST = "book.invalid"
+        private val HEADERS = mapOf(
+            "Cache-Control" to "no-store",
+            "Content-Security-Policy" to "default-src 'self' data:; style-src 'self' data: 'unsafe-inline'; " +
+                "script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'",
+        )
+        const val LIGHT_PAPER = 0xFFFCFAF5.toInt()
+        const val DARK_PAPER = 0xFF14171D.toInt()
+    }
+}
