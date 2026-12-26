@@ -92,7 +92,7 @@ class OnDeviceTest {
     private val sealer = KeystoreSealer()
     private val store = SecureStore(app, sealer)
     private val me = Me("test-${System.nanoTime()}", "sam@example.com", "Sam Example", isStudent = true)
-    private val pdfBook = Book("pdf-1", title = "Algebra Test Book", format = "pdf")
+    private val pdfBook = Book("pdf-1", title = "Algebra Test Book", format = "pdf", pageLayout = "spread_from_2")
     private val epubBook = Book("epub-1", title = "Story Test Book", format = "epub")
 
     private val pdf = ByteArrayOutputStream().also { out ->
@@ -336,6 +336,17 @@ class OnDeviceTest {
             waitFor(hasContentDescription("Page 1"))
             compose.onNodeWithContentDescription("Page 1").performTouchInput { swipeLeft() }
             waitFor("Page 2 of 5")
+
+            // On its side, a tablet follows the library: the cover alone, then pairs.
+            shell("wm density 160")
+            shell("wm size 1280x800")
+            try {
+                waitFor(hasContentDescription("Pages 2 and 3"))
+            } finally {
+                shell("wm size reset")
+                shell("wm density reset")
+            }
+            waitFor(hasContentDescription("Page 2"))
 
             // Copilot opens over the book, says it is offline, and still shows a sheet downloaded before.
             showBars()

@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -65,6 +66,12 @@ class LibraryApi(
     suspend fun file(idOrSlug: String): FileGrant = one(post("books/", idOrSlug, "file"), FileGrant.serializer())
 
     suspend fun cover(idOrSlug: String): CoverGrant = one(post("books/", idOrSlug, "cover"), CoverGrant.serializer())
+
+    /** The best page layout for a book; the library works it out the first time it's asked. */
+    suspend fun layout(idOrSlug: String): RecommendedLayout? {
+        val answer = (post("books/", idOrSlug, "layout") as? JsonObject)?.get("page_layout") as? JsonPrimitive
+        return RecommendedLayout.parse(answer?.contentOrNull)
+    }
 
     suspend fun shelves(): List<Shelf> = decodeList(items(get("shelves")), Shelf.serializer())
 

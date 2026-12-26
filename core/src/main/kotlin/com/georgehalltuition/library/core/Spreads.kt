@@ -15,11 +15,46 @@ data class SpreadPreference(val allowDouble: Boolean, val coverAlone: Boolean) {
     }
 }
 
+/** The layout the library recommends for a book. */
+enum class RecommendedLayout {
+    SINGLE, SPREAD_FROM_1, SPREAD_FROM_2;
+
+    /** As the library writes it. */
+    val code: String get() = name.lowercase()
+
+    companion object {
+        /** Null for null, blank or anything unexpected. */
+        fun parse(value: String?): RecommendedLayout? {
+            val code = value?.trim()?.lowercase()?.replace('-', '_')
+            return entries.firstOrNull { it.code == code }
+        }
+    }
+}
+
+/** How the book is laid out on this screen, right now. */
+data class Arrangement(val double: Boolean, val coverAlone: Boolean)
+
 object Spreads {
-    fun useDouble(layout: PageLayout, wide: Boolean, preference: SpreadPreference) = when (layout) {
-        PageLayout.SINGLE -> false
-        PageLayout.DOUBLE -> true
-        PageLayout.AUTO -> wide && preference.allowDouble
+    /**
+     * The reader's own choice first, then the library's recommendation, then the book's saved default.
+     * [roomy] is whether two pages fit at all; [wide] whether the screen is wider than it is tall.
+     */
+    fun decide(
+        setting: PageLayout,
+        roomy: Boolean,
+        wide: Boolean,
+        recommended: RecommendedLayout?,
+        preference: SpreadPreference,
+        isEpub: Boolean,
+    ): Arrangement {
+        val suitsTwo = if (recommended == null) preference.allowDouble else recommended != RecommendedLayout.SINGLE
+        val double = roomy && when (setting) {
+            PageLayout.SINGLE -> false
+            PageLayout.DOUBLE -> true
+            PageLayout.AUTO -> wide && suitsTwo
+        }
+        val cover = if (recommended == null) preference.coverAlone else recommended == RecommendedLayout.SPREAD_FROM_2
+        return Arrangement(double, double && cover && !isEpub)
     }
 }
 

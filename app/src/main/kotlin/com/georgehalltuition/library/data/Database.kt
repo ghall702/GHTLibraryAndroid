@@ -68,6 +68,8 @@ class EventRow(
 interface LibraryDao {
     @Query("SELECT * FROM books ORDER BY position") fun books(): Flow<List<BookRow>>
     @Query("SELECT * FROM books WHERE id = :id") suspend fun book(id: String): BookRow?
+    @Query("SELECT * FROM books") suspend fun booksNow(): List<BookRow>
+    @Query("UPDATE books SET json = :json WHERE id = :id") suspend fun updateBook(id: String, json: String)
     @Query("DELETE FROM books") suspend fun clearBooks()
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertBooks(rows: List<BookRow>)
 
@@ -91,6 +93,7 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putOffline(row: OfflineRow)
     @Query("UPDATE offline SET keepUntil = :keepUntil, renewedAt = :renewedAt WHERE bookId = :id")
     suspend fun renewOffline(id: String, keepUntil: Long, renewedAt: Long)
+    @Query("UPDATE offline SET bookJson = :json WHERE bookId = :id") suspend fun updateOfflineBook(id: String, json: String)
     @Query("DELETE FROM offline WHERE bookId = :id") suspend fun deleteOffline(id: String)
 
     @Insert suspend fun addEvent(row: EventRow)

@@ -143,6 +143,41 @@ class LibraryApiTest {
         assertEquals("Plain", books[2].series!!.title)
     }
 
+    @Test fun `asks for a book's layout`() = runBlocking {
+        var answer = ""
+        route = { json(200, """{"page_layout":$answer}""") }
+        for ((sent, read) in mapOf(
+            "\"single\"" to RecommendedLayout.SINGLE, "\"spread_from_1\"" to RecommendedLayout.SPREAD_FROM_1,
+            "\"spread_from_2\"" to RecommendedLayout.SPREAD_FROM_2, "null" to null, "{}" to null, "7" to null,
+        )) {
+            answer = sent
+            assertEquals(read, api.layout("b1"))
+        }
+        val request = seen.last()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/books/b1/layout", request.url.encodedPath)
+        assertEquals("{}", request.body?.utf8())
+        assertEquals("Bearer old", bearer(request))
+    }
+
+    @Test fun `layout errors are handled like any other call's`() {
+        route = { json(404, """{"error":"not_found"}""") }
+        assertThrows(ApiException::class.java) { runBlocking { api.layout("b1") } }
+        assertTrue(fatal.isEmpty())
+
+        route = { if (bearer(it) == "Bearer old") json(401, """{"error":"unauthorized"}""") else json(200, """{"page_layout":"single"}""") }
+        assertEquals(RecommendedLayout.SINGLE, runBlocking { api.layout("b1") })
+        assertEquals(1, refreshes.get())
+
+        route = { json(401, """{"error":"invalid_client"}""") }
+        assertThrows(AppNotApprovedException::class.java) { runBlocking { api.layout("b1") } }
+        assertEquals(1, refreshes.get())
+
+        route = { json(403, """{"error":"account_disabled","message":"Ask the office"}""") }
+        assertThrows(ApiException::class.java) { runBlocking { api.layout("b1") } }
+        assertEquals("Ask the office", fatal.last().message)
+    }
+
     @Test fun `request bodies match the contract`() = runBlocking {
         api.markRead(null)
         api.markRead("x")

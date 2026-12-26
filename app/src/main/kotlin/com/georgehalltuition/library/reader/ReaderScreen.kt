@@ -164,9 +164,14 @@ fun ReaderScreen(model: ReaderViewModel, library: UserLibrary?, retry: () -> Uni
         onJump = if (state is ReaderState.Pdf) model::jump else null,
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val preference = SpreadPreference.parse(book?.defaultSpreadMode)
-            val roomy = maxWidth > 700.dp
-            val double = roomy && Spreads.useDouble(look.layout, maxWidth > maxHeight, preference)
+            val (double, coverAlone) = Spreads.decide(
+                look.layout,
+                roomy = maxWidth > 700.dp,
+                wide = maxWidth > maxHeight,
+                model.recommended,
+                SpreadPreference.parse(book?.defaultSpreadMode),
+                isEpub = state is ReaderState.Epub,
+            )
             when (val s = state) {
                 is ReaderState.Loading -> Column(
                     Modifier.align(Alignment.Center),
@@ -184,11 +189,11 @@ fun ReaderScreen(model: ReaderViewModel, library: UserLibrary?, retry: () -> Uni
                 }
                 is ReaderState.Pdf -> {
                     SideEffect {
-                        model.pagesShown = BookSpreads(s.pages.pageCount, double, preference.coverAlone)
+                        model.pagesShown = BookSpreads(s.pages.pageCount, double, coverAlone)
                             .run { pages(of(page.first - 1)) }
                     }
                     PdfReader(
-                        s.pages, page.first, double, preference.coverAlone, look.dark, model.turns,
+                        s.pages, page.first, double, coverAlone, look.dark, model.turns,
                         onPage = model::pdfPage, onTapMiddle = { bars = !bars },
                         jumps = model.jumps, onTurned = playTurn,
                     )

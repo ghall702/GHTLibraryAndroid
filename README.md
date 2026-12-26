@@ -70,7 +70,7 @@ Choose one the first time you sign in, and change it whenever you like in **Sett
 | | |
 | --- | --- |
 | 📚 **Your library** | Every book you're allowed to read, by shelf, with instant search by title, author, series or ISBN. |
-| 📖 **Pages that follow your finger** | PDF pages curl like paper as you drag them, with a real recorded page-turn sound (you can switch it off). Pinch to zoom in. Two-page spreads on tablets. |
+| 📖 **Pages that follow your finger** | PDF pages curl like paper as you drag them, with a real recorded page-turn sound (you can switch it off). Pinch to zoom in. On tablets, each book opens in the layout that suits it best: one page, two pages, or two with the cover on its own. You can always choose for yourself. |
 | 💬 **Ask Copilot** | Ask about the page you're on, or have Copilot make flashcards, summaries and quizzes as PDF sheets to save, share or print. |
 | 🎨 **Your style** | Eleven looks, from comic book to arcade. Light or dark pages, and adjustable text size in EPUBs. |
 | ✈️ **Read offline** | Choose **Keep offline** to read without internet for 30 days. Saved books are encrypted and open only in this app. |

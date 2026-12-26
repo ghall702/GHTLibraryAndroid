@@ -71,11 +71,13 @@ data class Book(
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("hidden_from_students") val hiddenFromStudents: Boolean = false,
     @SerialName("default_spread_mode") val defaultSpreadMode: String? = null,
+    @SerialName("page_layout") val pageLayout: String? = null,
     @Serializable(with = SeriesSerializer::class) val series: Series? = null,
     val shelves: List<Shelf> = emptyList(),
 ) {
     val authorLine: String get() = authors.joinToString(", ")
     val formatLabel: String get() = format.uppercase().ifEmpty { "BOOK" }
+    val recommendedLayout: RecommendedLayout? get() = RecommendedLayout.parse(pageLayout)
     val createdInstant: Instant get() = parseInstant(createdAt) ?: Instant.EPOCH
 }
 

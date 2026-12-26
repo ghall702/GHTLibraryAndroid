@@ -26,6 +26,7 @@ import com.georgehalltuition.library.core.CopilotQuestion
 import com.georgehalltuition.library.core.EpubBook
 import com.georgehalltuition.library.core.LibraryException
 import com.georgehalltuition.library.core.PageContext
+import com.georgehalltuition.library.core.RecommendedLayout
 import com.georgehalltuition.library.core.userMessage
 import com.georgehalltuition.library.data.ProgressRow
 import com.georgehalltuition.library.data.ReadingTracker
@@ -37,6 +38,7 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +46,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** How long opening a book will wait to hear its best layout. */
+private const val LAYOUT_WAIT = 6_000L
 
 sealed interface ReaderState {
     data class Loading(val progress: Float) : ReaderState
@@ -140,6 +146,10 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
         return PageContext(page, total.takeIf { it > 0 }, text, image)
     }
 
+    /** The library's layout for this book, if known by the time it opened. */
+    var recommended: RecommendedLayout? = null
+        private set
+
     private var session: ReadingTracker.Session? = null
     private var started = false
 
@@ -165,7 +175,11 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
                     _state.value = ReaderState.Failed("This account can’t open books in the app.")
                     return@launch
                 }
+                val online = getApplication<Application>().libraryApp.online.value
+                val layout = async { withTimeoutOrNull(LAYOUT_WAIT) { library.layoutFor(book, online).await() } }
                 val loaded = library.vault.load(book) { _state.value = ReaderState.Loading(it) }
+                // Settled before the book shows, so pages never rearrange under someone's finger.
+                recommended = layout.await()
                 val saved = library.progressFor(book.id)
                 val ready = withContext(Dispatchers.Default) {
                     if (loaded.format.equals("epub", ignoreCase = true)) {

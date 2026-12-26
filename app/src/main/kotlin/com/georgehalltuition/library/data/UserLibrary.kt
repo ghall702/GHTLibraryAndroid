@@ -10,16 +10,20 @@ import com.georgehalltuition.library.core.LibraryApi
 import com.georgehalltuition.library.core.LibraryException
 import com.georgehalltuition.library.core.LibraryJson
 import com.georgehalltuition.library.core.Me
+import com.georgehalltuition.library.core.RecommendedLayout
 import com.georgehalltuition.library.core.Shelf
 import com.georgehalltuition.library.core.userMessage
 import com.georgehalltuition.library.security.Sealer
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +34,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 
@@ -83,6 +88,9 @@ class UserLibrary(
     val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
     private val catalogueLock = Mutex()
+
+    /** Held while saved book details are being rewritten. */
+    private val cachedBooks = Mutex()
     private var lastRefresh = 0L
 
     /** Brings everything up to date. Quick repeats are ignored unless [force]d. */
@@ -130,9 +138,14 @@ class UserLibrary(
             val shelves = api.shelves()
             val all = api.allBooks()
             putDocument(SHELVES, ListSerializer(Shelf.serializer()), shelves)
-            dao.replaceBooks(all.mapIndexed { i, b ->
-                BookRow(b.id, i, LibraryJson.encodeToString(Book.serializer(), b))
-            })
+            cachedBooks.withLock {
+                // This list may have been fetched just before a layout was worked out.
+                val layouts = dao.booksNow().mapNotNull { decode(it.json, Book.serializer()) }
+                    .associate { it.id to it.pageLayout }
+                dao.replaceBooks(all.mapIndexed { i, b ->
+                    BookRow(b.id, i, encode(if (b.recommendedLayout == null) b.copy(pageLayout = layouts[b.id]) else b))
+                })
+            }
             _syncError.value = null
         } catch (e: IOException) {
             _syncError.value = e.userMessage()
@@ -166,6 +179,35 @@ class UserLibrary(
             ?: dao.book(idOrSlug)?.let { decode(it.json, Book.serializer()) }
             ?: dao.offlineFor(idOrSlug)?.let { decode(it.bookJson, Book.serializer()) }
             ?: api.book(idOrSlug)
+
+    /**
+     * The library's recommended layout for [book], or null if it can't say. Never fails: anything
+     * that ends the session has already been reported by LibraryApi. An answer is remembered even
+     * if nobody is waiting for it any more.
+     */
+    fun layoutFor(book: Book, online: Boolean): Deferred<RecommendedLayout?> {
+        val known = book.recommendedLayout
+        if (known != null || !online) return CompletableDeferred(known)
+        return scope.async {
+            val found = try {
+                api.layout(book.id)
+            } catch (_: IOException) {
+                null
+            } catch (_: LibraryException) {
+                null
+            }
+            if (found != null) rememberLayout(book.id, found)
+            found
+        }
+    }
+
+    private suspend fun rememberLayout(id: String, layout: RecommendedLayout) = cachedBooks.withLock {
+        fun with(json: String) = decode(json, Book.serializer())?.let { encode(it.copy(pageLayout = layout.code)) }
+        dao.book(id)?.let { with(it.json) }?.let { dao.updateBook(id, it) }
+        dao.offlineFor(id)?.let { with(it.bookJson) }?.let { dao.updateOfflineBook(id, it) }
+    }
+
+    private fun encode(book: Book) = LibraryJson.encodeToString(Book.serializer(), book)
 
     /** The private full-size cover, in memory only. */
     suspend fun fullCover(bookId: String): ByteArray? = try {

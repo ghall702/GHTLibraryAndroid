@@ -70,9 +70,67 @@ class ReaderLogicTest {
         assertEquals(covered.leaf(0, next = true), covered.leaf(1, next = false))
         assertEquals(Leaf(front = 2, back = null, leftUnder = null, rightUnder = 3), BookSpreads(5, false, false).leaf(3, next = false))
         for (page in 0 until 5) assertTrue(page in covered.pages(covered.of(page)))
-        assertFalse(Spreads.useDouble(PageLayout.AUTO, true, SpreadPreference.parse("single")))
-        assertTrue(Spreads.useDouble(PageLayout.AUTO, true, SpreadPreference.parse(null)))
-        assertFalse(Spreads.useDouble(PageLayout.AUTO, false, SpreadPreference.parse("double")))
+    }
+
+    @Test fun `recommended layouts are read leniently`() {
+        assertEquals(RecommendedLayout.SINGLE, RecommendedLayout.parse("single"))
+        assertEquals(RecommendedLayout.SPREAD_FROM_1, RecommendedLayout.parse("spread_from_1"))
+        assertEquals(RecommendedLayout.SPREAD_FROM_2, RecommendedLayout.parse(" SPREAD-FROM-2 "))
+        for (odd in listOf(null, "", " ", "something_else")) assertNull(RecommendedLayout.parse(odd))
+        for (layout in RecommendedLayout.entries) assertEquals(layout, RecommendedLayout.parse(layout.code))
+    }
+
+    @Test fun `a book carries its recommended layout, even an unknown one`() {
+        fun book(field: String) = LibraryJson.decodeFromString(Book.serializer(), """{"id":"1"$field}""")
+        assertEquals(RecommendedLayout.SPREAD_FROM_2, book(""","page_layout":"spread_from_2"""").recommendedLayout)
+        for (none in listOf("", ""","page_layout":null""", ""","page_layout":"sideways"""")) assertNull(book(none).recommendedLayout)
+        for (field in listOf("spread_from_1", "sideways", null)) {
+            val saved = LibraryJson.encodeToString(Book.serializer(), Book("1", pageLayout = field))
+            assertEquals(field, LibraryJson.decodeFromString(Book.serializer(), saved).pageLayout)
+        }
+    }
+
+    private val one = Arrangement(double = false, coverAlone = false)
+    private val pairs = Arrangement(double = true, coverAlone = false)
+    private val covered = Arrangement(double = true, coverAlone = true)
+
+    private fun decide(
+        setting: PageLayout, recommended: RecommendedLayout?, saved: String? = null,
+        roomy: Boolean = true, wide: Boolean = true, epub: Boolean = false,
+    ) = Spreads.decide(setting, roomy, wide, recommended, SpreadPreference.parse(saved), epub)
+
+    @Test fun `automatic follows the library, then the saved default`() {
+        val auto = PageLayout.AUTO
+        // The saved default says otherwise each time, and is not listened to.
+        assertEquals(one, decide(auto, RecommendedLayout.SINGLE, saved = "cover"))
+        assertEquals(pairs, decide(auto, RecommendedLayout.SPREAD_FROM_1, saved = "cover"))
+        assertEquals(pairs, decide(auto, RecommendedLayout.SPREAD_FROM_1, saved = "single"))
+        assertEquals(covered, decide(auto, RecommendedLayout.SPREAD_FROM_2, saved = "single"))
+        assertEquals(pairs, decide(auto, null))
+        assertEquals(one, decide(auto, null, saved = "single"))
+        assertEquals(covered, decide(auto, null, saved = "cover"))
+    }
+
+    @Test fun `the reader's own choice wins`() {
+        for (r in RecommendedLayout.entries + null) assertEquals(one, decide(PageLayout.SINGLE, r, saved = "cover"))
+        for (wide in listOf(true, false)) {
+            assertEquals(covered, decide(PageLayout.DOUBLE, RecommendedLayout.SPREAD_FROM_2, wide = wide))
+            assertEquals(pairs, decide(PageLayout.DOUBLE, RecommendedLayout.SPREAD_FROM_1, saved = "cover", wide = wide))
+            assertEquals(pairs, decide(PageLayout.DOUBLE, RecommendedLayout.SINGLE, saved = "cover", wide = wide))
+            assertEquals(pairs, decide(PageLayout.DOUBLE, null, wide = wide))
+            assertEquals(covered, decide(PageLayout.DOUBLE, null, saved = "cover", wide = wide))
+        }
+    }
+
+    @Test fun `small and upright screens show one page, and an EPUB cover never stands alone`() {
+        for (r in RecommendedLayout.entries + null) {
+            assertEquals(one, decide(PageLayout.AUTO, r, wide = false))
+            for (setting in PageLayout.entries) {
+                assertEquals(one, decide(setting, r, roomy = false))
+                assertFalse(decide(setting, r, saved = "cover", epub = true).coverAlone)
+            }
+        }
+        assertEquals(pairs, decide(PageLayout.AUTO, RecommendedLayout.SPREAD_FROM_1, epub = true))
     }
 
     @Test fun `search ignores accents, case and word order`() {
