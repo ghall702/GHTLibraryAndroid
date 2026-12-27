@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +49,8 @@ class MainActivity : ComponentActivity() {
                                 val linked by libraryApp.linkedBook.collectAsStateWithLifecycle()
                                 LaunchedEffect(linked) {
                                     linked?.let {
+                                        // Drawing home and the book in one go is too much at once for a slow phone.
+                                        repeat(3) { withFrameNanos {} }
                                         libraryApp.linkedBook.value = null
                                         ReaderActivity.open(this@MainActivity, it)
                                     }

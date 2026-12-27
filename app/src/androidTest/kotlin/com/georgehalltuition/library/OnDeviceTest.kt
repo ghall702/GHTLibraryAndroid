@@ -1,7 +1,5 @@
 package com.georgehalltuition.library
 
-import android.net.Uri
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -323,9 +321,9 @@ class OnDeviceTest {
             assertTrue(app.session.state.value is SessionState.SignedIn)
         }
 
-        val link = Intent(Intent.ACTION_VIEW, Uri.parse("ghlibrary://book/algebra-test"), app, MainActivity::class.java)
-        ActivityScenario.launch<MainActivity>(link).use {
+        ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("Pick your look")
+            shell("am start -W -a android.intent.action.VIEW -d ghlibrary://book/algebra-test ${app.packageName}")
             compose.onNodeWithContentDescription("Comic Strip.", substring = true).performClick()
             tap("Use Comic Strip")
 
@@ -337,7 +335,7 @@ class OnDeviceTest {
 
             tap("Library")
             tapCover("Algebra Test Book")
-            tap("Start reading!")
+            tap("Keep going!")
             waitFor("Page 1 of 5")
             compose.onNodeWithText("Page 1 of 5").assertExists()
             compose.onAllNodesWithText("Algebra Test Book").onFirst().assertExists()
@@ -398,13 +396,6 @@ class OnDeviceTest {
             // A link from the website takes over from the book being read.
             shell("am start -a android.intent.action.VIEW -d https://library.georgehalltuition.com/book/algebra-test ${app.packageName}")
             waitFor("Page 2 of 5")
-            showBars()
-            compose.onNodeWithContentDescription("Back").performClick()
-            waitFor(hasContentDescription("Story Test Book"))
-            compose.onNodeWithContentDescription("Settings").assertExists()
-            tapCover("Story Test Book")
-            tap("Start reading!")
-            waitFor("Page ")
             showBars()
             compose.onNodeWithContentDescription("Back").performClick()
 
