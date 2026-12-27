@@ -1,5 +1,7 @@
 package com.georgehalltuition.library
 
+import android.net.Uri
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -92,7 +94,7 @@ class OnDeviceTest {
     private val sealer = KeystoreSealer()
     private val store = SecureStore(app, sealer)
     private val me = Me("test-${System.nanoTime()}", "sam@example.com", "Sam Example", isStudent = true)
-    private val pdfBook = Book("pdf-1", title = "Algebra Test Book", format = "pdf", pageLayout = "spread_from_2")
+    private val pdfBook = Book("pdf-1", slug = "algebra-test", title = "Algebra Test Book", format = "pdf", pageLayout = "spread_from_2")
     private val epubBook = Book("epub-1", title = "Story Test Book", format = "epub")
 
     private val pdf = ByteArrayOutputStream().also { out ->
@@ -321,10 +323,16 @@ class OnDeviceTest {
             assertTrue(app.session.state.value is SessionState.SignedIn)
         }
 
-        ActivityScenario.launch(MainActivity::class.java).use {
+        val link = Intent(Intent.ACTION_VIEW, Uri.parse("ghlibrary://book/algebra-test"), app, MainActivity::class.java)
+        ActivityScenario.launch<MainActivity>(link).use {
             waitFor("Pick your look")
             compose.onNodeWithContentDescription("Comic Strip.", substring = true).performClick()
             tap("Use Comic Strip")
+
+            // The book in the link waited for the look to be picked.
+            waitFor("Page 1 of 5")
+            showBars()
+            compose.onNodeWithContentDescription("Back").performClick()
             waitFor(hasContentDescription("Settings"))
 
             tap("Library")
@@ -386,6 +394,17 @@ class OnDeviceTest {
             waitForTurn(epubBook, from = swiped)
             checkTilt()
             assertTrue("A picture of the page can be taken", epubPicture())
+
+            // A link from the website takes over from the book being read.
+            shell("am start -a android.intent.action.VIEW -d https://library.georgehalltuition.com/book/algebra-test ${app.packageName}")
+            waitFor("Page 2 of 5")
+            showBars()
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitFor(hasContentDescription("Story Test Book"))
+            compose.onNodeWithContentDescription("Settings").assertExists()
+            tapCover("Story Test Book")
+            tap("Start reading!")
+            waitFor("Page ")
             showBars()
             compose.onNodeWithContentDescription("Back").performClick()
 

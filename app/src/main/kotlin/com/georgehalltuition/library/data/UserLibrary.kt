@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -175,7 +177,8 @@ class UserLibrary(
 
     /** From this device if known, otherwise from the library. */
     suspend fun book(idOrSlug: String): Book =
-        books.value?.firstOrNull { it.id == idOrSlug || it.slug == idOrSlug }
+        // Waiting for the saved catalogue matters when a link has only just started the app.
+        books.filterNotNull().first().firstOrNull { it.id == idOrSlug || it.slug == idOrSlug }
             ?: dao.book(idOrSlug)?.let { decode(it.json, Book.serializer()) }
             ?: dao.offlineFor(idOrSlug)?.let { decode(it.bookJson, Book.serializer()) }
             ?: api.book(idOrSlug)

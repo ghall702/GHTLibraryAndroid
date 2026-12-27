@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.georgehalltuition.library.core.BookLink
 import com.georgehalltuition.library.data.SessionState
+import com.georgehalltuition.library.reader.ReaderActivity
 import com.georgehalltuition.library.ui.BlockedScreen
 import com.georgehalltuition.library.ui.LibraryNavigation
 import com.georgehalltuition.library.ui.LibraryTheme
@@ -28,7 +31,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) handleCallback(intent)
+        if (savedInstanceState == null) handleLink(intent)
         setContent {
             val choice by libraryApp.looks.choice.collectAsStateWithLifecycle()
             LibraryTheme(choice.shown) {
@@ -42,6 +45,13 @@ class MainActivity : ComponentActivity() {
                         is SessionState.SignedIn -> key(s.library) {
                             val me by s.library.me.collectAsStateWithLifecycle()
                             if (choice.isBy(me.id)) {
+                                val linked by libraryApp.linkedBook.collectAsStateWithLifecycle()
+                                LaunchedEffect(linked) {
+                                    linked?.let {
+                                        libraryApp.linkedBook.value = null
+                                        ReaderActivity.open(this@MainActivity, it)
+                                    }
+                                }
                                 LibraryNavigation(s.library, online, libraryApp.updater, { libraryApp.looks.pick(it, me.id) }) { session.signOut() }
                             } else {
                                 PickLookScreen(choice.shown, null) { libraryApp.looks.pick(it, me.id) }
@@ -55,7 +65,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleCallback(intent)
+        handleLink(intent)
     }
 
     private fun signIn() {
@@ -71,11 +81,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleCallback(intent: Intent?) {
+    private fun handleLink(intent: Intent?) {
         val uri = intent?.data ?: return
-        // Reopening from the recents screen replays the last intent; that isn't a new sign-in.
+        // Reopening from the recents screen replays the last intent; that isn't a new request.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        if (uri.scheme == "ghlibrary" && uri.host == "oauth" && uri.path == "/callback") session.finishSignIn(uri)
+        if (uri.scheme == "ghlibrary" && uri.host == "oauth" && uri.path == "/callback") {
+            session.finishSignIn(uri)
+        } else {
+            BookLink.parse(uri.toString())?.let { libraryApp.linkedBook.value = it }
+        }
         intent.data = null
     }
 }

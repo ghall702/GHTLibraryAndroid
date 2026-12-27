@@ -48,6 +48,9 @@ class LibraryApp : Application(), SingletonImageLoader.Factory {
     private val _online = MutableStateFlow(true)
     val online: StateFlow<Boolean> = _online.asStateFlow()
 
+    /** A book asked for by a link, until someone is signed in and ready to read it. */
+    val linkedBook = MutableStateFlow<String?>(null)
+
     lateinit var session: SessionManager
         private set
     lateinit var looks: LookStore
